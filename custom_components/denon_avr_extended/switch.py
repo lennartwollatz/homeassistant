@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -11,7 +12,21 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import DenonAvrCoordinator
+from .discovery import DynamicEntityController
 from .media_player import coordinator_entry_id
+
+
+def _zone_entities(coordinator: DenonAvrCoordinator) -> list[SwitchEntity]:
+    return [
+        DenonZoneSwitch(coordinator, zone.tag, zone.display_name)
+        for zone in coordinator.data.zones
+    ]
+
+
+def _subwoofer_switch(coordinator: DenonAvrCoordinator) -> list[SwitchEntity]:
+    if not coordinator.data.subwoofers:
+        return []
+    return [DenonSubwooferPowerSwitch(coordinator)]
 
 
 async def async_setup_entry(
@@ -20,12 +35,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: DenonAvrCoordinator = entry.runtime_data
-    entities: list[SwitchEntity] = []
-    for zone in coordinator.data.zones:
-        entities.append(DenonZoneSwitch(coordinator, zone.tag, zone.display_name))
-    if coordinator.data.subwoofers:
-        entities.append(DenonSubwooferPowerSwitch(coordinator))
-    async_add_entities(entities)
+
+    zone_discovery = DynamicEntityController(hass, coordinator, async_add_entities)
+    zone_discovery.start(_zone_entities)
+
+    sub_discovery = DynamicEntityController(hass, coordinator, async_add_entities)
+    sub_discovery.start(_subwoofer_switch)
 
 
 class DenonAvrSwitchBase(CoordinatorEntity[DenonAvrCoordinator], SwitchEntity):
@@ -50,9 +65,10 @@ class DenonZoneSwitch(DenonAvrSwitchBase):
     def __init__(self, coordinator: DenonAvrCoordinator, tag: str, display_name: str) -> None:
         super().__init__(coordinator)
         self._tag = tag
-        self._zone_key = display_name or tag
+        label = display_name or tag
         self._attr_unique_id = f"{coordinator.entry.entry_id}_zone_{tag.lower()}"
-        self._attr_name = f"Zone {display_name}"
+        self._attr_name = f"Zone {label}"
+        self._attr_icon = "mdi:speaker-multiple"
 
     @property
     def is_on(self) -> bool:
@@ -63,22 +79,23 @@ class DenonZoneSwitch(DenonAvrSwitchBase):
         return zone.power if zone else False
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self.coordinator.api.set_zone_power(self._zone_key, True)
+        await self.coordinator.api.set_zone_power(self._tag, True)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self.coordinator.api.set_zone_power(self._zone_key, False)
+        await self.coordinator.api.set_zone_power(self._tag, False)
         await self.coordinator.async_request_refresh()
 
 
 class DenonSubwooferPowerSwitch(DenonAvrSwitchBase):
-    """Global subwoofer enable."""
+    """Global subwoofer enable (wie im Smarthome-Backend)."""
 
     def __init__(self, coordinator: DenonAvrCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_subwoofer_power"
-        self._attr_name = "Subwoofer"
+        self._attr_name = "Subwoofer aktiv"
         self._attr_icon = "mdi:speaker"
+        self._attr_entity_category = EntityCategory.CONFIG
 
     @property
     def is_on(self) -> bool:

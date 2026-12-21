@@ -31,6 +31,7 @@ class DenonSourceSelect(CoordinatorEntity[DenonAvrCoordinator], SelectEntity):
         self._attr_unique_id = f"{coordinator.entry.entry_id}_source"
         self._attr_name = "Eingang"
         self._attr_has_entity_name = True
+        self._attr_icon = "mdi:hdmi-port"
 
     @property
     def device_info(self) -> DeviceInfo:

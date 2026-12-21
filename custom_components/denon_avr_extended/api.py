@@ -167,8 +167,9 @@ class DenonAvrApi:
         pid = await self.ensure_pid()
         await self._heos.play_stream(pid, url)
 
-    async def set_zone_power(self, zone_name: str, power: bool) -> None:
-        tag = map_zone_tag(zone_name)
+    async def set_zone_power(self, zone_tag: str, power: bool) -> None:
+        """zone_tag: MainZone, Zone2, Zone3 (oder lesbarer Name)."""
+        tag = map_zone_tag(zone_tag)
         await self._http.set_zone_power(tag, power)
 
     async def set_source(self, source_index: str) -> None:

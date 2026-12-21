@@ -121,7 +121,9 @@ class DenonHttpClient:
 
     async def get_sources(self, selected_index: str | None) -> list[DenonSource]:
         xml = await self.get("/ajax/globals/get_config?type=7")
-        return _parse_sources(xml, selected_index)
+        detected = _parse_current_source_index(xml)
+        effective = selected_index or detected
+        return _parse_sources(xml, effective)
 
     async def get_zones(self) -> list[DenonZone]:
         power_xml, rename_xml = await self._gather(
@@ -233,6 +235,25 @@ def _parse_zone_rename(xml: str) -> dict[str, str]:
     return result
 
 
+def _parse_current_source_index(xml: str) -> str | None:
+    source_list = re.search(r"<SourceList>([\s\S]*?)</SourceList>", xml, re.IGNORECASE)
+    if not source_list:
+        return None
+    zone_open = re.search(r"<Zone([^>]*)>", source_list.group(1), re.IGNORECASE)
+    if zone_open:
+        attrs = zone_open.group(1)
+        for pattern in (
+            r'current="([^"]+)"',
+            r'selected="([^"]+)"',
+            r'sourceindex="([^"]+)"',
+            r'index="([^"]+)"',
+        ):
+            match = re.search(pattern, attrs, re.IGNORECASE)
+            if match and match.group(1) not in ("0", ""):
+                return match.group(1)
+    return None
+
+
 def _parse_sources(xml: str, selected_index: str | None) -> list[DenonSource]:
     result: list[DenonSource] = []
     source_list = re.search(r"<SourceList>([\s\S]*?)</SourceList>", xml, re.IGNORECASE)
@@ -243,16 +264,20 @@ def _parse_sources(xml: str, selected_index: str | None) -> list[DenonSource]:
     )
     if not zone_match:
         return result
+    xml_selected: str | None = None
     for match in re.finditer(
-        r'<Source[^>]*index="([^"]+)"[^>]*>([\s\S]*?)</Source>',
+        r'<Source([^>]*)index="([^"]+)"([^>]*)>([\s\S]*?)</Source>',
         zone_match.group(1),
         re.IGNORECASE,
     ):
-        index, block = match.group(1), match.group(2)
+        attrs_before, index, attrs_after, block = match.groups()
+        attrs = f"{attrs_before}{attrs_after}"
         name = _parse_tag_value(block, "Name") or index
-        selected = selected_index is not None and selected_index == index
-        result.append(DenonSource(index=index, name=name, selected=selected))
-    if result and not any(s.selected for s in result):
-        for s in result:
-            s.selected = False
+        if re.search(r'(?:selected|current)="1"', attrs, re.IGNORECASE):
+            xml_selected = index
+        result.append(DenonSource(index=index, name=name, selected=False))
+    effective = xml_selected or selected_index
+    if effective:
+        for source in result:
+            source.selected = source.index == effective
     return result
