@@ -1,4 +1,4 @@
-"""Sensor platform: status and counts (read-only)."""
+"""Sensor platform: status (read-only)."""
 
 from __future__ import annotations
 
@@ -30,8 +30,6 @@ async def async_setup_entry(
     coordinator: DenonAvrCoordinator = entry.runtime_data
     async_add_entities(
         [
-            DenonSubwooferCountSensor(coordinator),
-            DenonZoneCountSensor(coordinator),
             DenonPlayStateSensor(coordinator),
             DenonActiveSourceSensor(coordinator),
         ]
@@ -54,36 +52,6 @@ class DenonSensorBase(CoordinatorEntity[DenonAvrCoordinator], SensorEntity):
     @property
     def available(self) -> bool:
         return self.coordinator.last_update_success
-
-
-class DenonSubwooferCountSensor(DenonSensorBase):
-    """Anzahl erkannter Subwoofer-Kanäle."""
-
-    def __init__(self, coordinator: DenonAvrCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.entry.entry_id}_subwoofer_count"
-        self._attr_name = "Anzahl Subwoofer"
-        self._attr_icon = "mdi:counter"
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-
-    @property
-    def native_value(self) -> int | None:
-        return len(self.coordinator.data.subwoofers)
-
-
-class DenonZoneCountSensor(DenonSensorBase):
-    """Anzahl Zonen."""
-
-    def __init__(self, coordinator: DenonAvrCoordinator) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.entry.entry_id}_zone_count"
-        self._attr_name = "Anzahl Zonen"
-        self._attr_icon = "mdi:home-sound-in"
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-
-    @property
-    def native_value(self) -> int | None:
-        return len(self.coordinator.data.zones)
 
 
 class DenonPlayStateSensor(DenonSensorBase):
