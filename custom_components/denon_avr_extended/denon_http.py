@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-import ssl
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -56,16 +55,13 @@ class DenonHttpClient:
     def __init__(self, host: str, session: aiohttp.ClientSession) -> None:
         self._host = host
         self._session = session
-        self._ssl = ssl.create_default_context()
-        self._ssl.check_hostname = False
-        self._ssl.verify_mode = ssl.CERT_NONE
 
     async def get(self, path_and_query: str) -> str:
         url = f"https://{self._host}:{DEFAULT_PORT_HTTP}{path_and_query}"
         try:
             async with self._session.get(
                 url,
-                ssl=self._ssl,
+                ssl=False,
                 timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT),
             ) as response:
                 body = await response.text()

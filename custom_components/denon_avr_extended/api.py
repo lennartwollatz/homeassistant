@@ -100,7 +100,7 @@ class DenonAvrApi:
     ) -> None:
         self.host = normalize_denon_host(host)
         self.name = name or self.host
-        self._pid = int(pid) if pid else 0
+        self._pid = int(pid) if pid is not None else 0
         self._http = DenonHttpClient(self.host, session)
         self._heos = HeosClient(self.host)
         self._pid_resolved_at = 0.0
