@@ -32,6 +32,7 @@ class ReceiverState:
     zones: list[DenonZone] = field(default_factory=list)
     sources: list[DenonSource] = field(default_factory=list)
     subwoofers: list[DenonSubwoofer] = field(default_factory=list)
+    subwoofer_power: bool = False
     volume_max: int = 0
     volume_start: int = 0
     available: bool = True
@@ -170,7 +171,10 @@ class DenonAvrApi:
             for src in state.sources:
                 if src.selected:
                     self._selected_source_index = src.index
+            state.subwoofer_power = await self._http.get_subwoofer_power()
             state.subwoofers = await self._http.get_subwoofers()
+            for sub in state.subwoofers:
+                sub.power = state.subwoofer_power
             state.available = True
         except (TimeoutError, ConnectionError, RuntimeError, OSError) as err:
             _LOGGER.debug("Receiver update failed %s: %s", self.host, err)

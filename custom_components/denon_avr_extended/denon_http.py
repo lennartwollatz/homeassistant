@@ -119,6 +119,10 @@ class DenonHttpClient:
         path = f"/ajax/globals/set_config?type=7&data={quote(data)}"
         await self.get(path)
 
+    async def get_subwoofer_power(self) -> bool:
+        xml = await self.get("/ajax/speakers/get_config?type=7")
+        return _parse_subwoofer_mode(xml)
+
     async def set_subwoofer_power(self, power: bool) -> None:
         # SubwooferMode: 1 = aus, 2 = an (Denon-Web-UI)
         mode = 2 if power else 1
@@ -198,6 +202,21 @@ class DenonHttpClient:
                     speaker_index=str(spk_index),
                 )
             )
+
+        if not result and _parse_tag_value(mode_xml, "SubwooferMode"):
+            for spk_index in sorted(
+                allowed,
+                key=lambda value: int(value) if str(value).isdigit() else 0,
+            ):
+                result.append(
+                    DenonSubwoofer(
+                        id=str(spk_index),
+                        name="Subwoofer",
+                        power=global_power,
+                        db=0.0,
+                        speaker_index=str(spk_index),
+                    )
+                )
         return result
 
     @staticmethod
@@ -226,7 +245,11 @@ def resolve_subwoofer_tag(name: str, subwoofers: list[DenonSubwoofer]) -> str:
 
 
 def _parse_tag_value(xml: str, tag: str) -> str:
-    match = re.search(rf"<{tag}>(.*?)</{tag}>", xml, re.IGNORECASE | re.DOTALL)
+    match = re.search(
+        rf"<{tag}\b[^>]*>(.*?)</{tag}>",
+        xml,
+        re.IGNORECASE | re.DOTALL,
+    )
     return (match.group(1) if match else "").strip()
 
 

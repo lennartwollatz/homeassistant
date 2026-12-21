@@ -23,12 +23,6 @@ def _zone_entities(coordinator: DenonAvrCoordinator) -> list[SwitchEntity]:
     ]
 
 
-def _subwoofer_switch(coordinator: DenonAvrCoordinator) -> list[SwitchEntity]:
-    if not coordinator.data.subwoofers:
-        return []
-    return [DenonSubwooferPowerSwitch(coordinator)]
-
-
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -39,8 +33,7 @@ async def async_setup_entry(
     zone_discovery = DynamicEntityController(hass, coordinator, async_add_entities)
     zone_discovery.start(_zone_entities)
 
-    sub_discovery = DynamicEntityController(hass, coordinator, async_add_entities)
-    sub_discovery.start(_subwoofer_switch)
+    async_add_entities([DenonSubwooferPowerSwitch(coordinator)])
 
 
 class DenonAvrSwitchBase(CoordinatorEntity[DenonAvrCoordinator], SwitchEntity):
@@ -99,8 +92,7 @@ class DenonSubwooferPowerSwitch(DenonAvrSwitchBase):
 
     @property
     def is_on(self) -> bool:
-        subs = self.coordinator.data.subwoofers
-        return subs[0].power if subs else False
+        return self.coordinator.data.subwoofer_power
 
     async def async_turn_on(self, **kwargs) -> None:
         await self.coordinator.api.set_subwoofer_power(True)
