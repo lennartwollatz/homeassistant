@@ -5,10 +5,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -16,6 +15,11 @@ from .api import DenonAvrApi
 from .const import CONF_PID, DEFAULT_NAME, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+try:
+    from homeassistant.config_entries import ConfigFlowResult
+except ImportError:  # Home Assistant < 2024.11
+    from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
@@ -26,11 +30,11 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 )
 
 
-class DenonAvrExtendedConfigFlow(ConfigFlow, domain=DOMAIN):
+@config_entries.HANDLERS.register(DOMAIN)
+class DenonAvrExtendedConfigFlow(config_entries.ConfigFlow):
     """Handle a config flow."""
 
     VERSION = 1
-    MINOR_VERSION = 1
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -61,7 +65,10 @@ class DenonAvrExtendedConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_PID: pid,
                         },
                     )
-            except (TimeoutError, OSError, aiohttp.ClientError):
+            except (TimeoutError, OSError):
+                errors["base"] = "cannot_connect"
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Unexpected error during config flow")
                 errors["base"] = "cannot_connect"
             finally:
                 await api.close()

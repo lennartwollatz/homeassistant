@@ -22,10 +22,8 @@ PLATFORMS = [
     Platform.NUMBER,
 ]
 
-type DenonAvrConfigEntry = ConfigEntry[DenonAvrCoordinator]
 
-
-async def async_setup_entry(hass: HomeAssistant, entry: DenonAvrConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from config entry."""
     session = async_get_clientsession(hass)
     api = DenonAvrApi(
@@ -42,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DenonAvrConfigEntry) -> 
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: DenonAvrConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         coordinator = entry.runtime_data
