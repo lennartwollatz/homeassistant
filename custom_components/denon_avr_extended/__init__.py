@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import DenonAvrApi
+from .cleanup import async_remove_stale_entities
 from .const import CONF_PID, DOMAIN
 from .coordinator import DenonAvrCoordinator
 
@@ -35,6 +36,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator = DenonAvrCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
+
+    await async_remove_stale_entities(hass, entry)
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
