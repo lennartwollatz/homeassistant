@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import ssl
+import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -78,15 +79,22 @@ class DenonHttpClient:
         except (TimeoutError, aiohttp.ClientError, OSError):
             return False
 
+    def _audio_set_config_path(self, xml_body: str, config_type: int = 7) -> str:
+        """Denon-Web-UI: GET …/ajax/audio/set_config?type=7&data=…&_=timestamp"""
+        encoded = quote(xml_body, safe="")
+        cache_bust = int(time.time() * 1000)
+        return (
+            f"/ajax/audio/set_config?type={config_type}"
+            f"&data={encoded}&_={cache_bust}"
+        )
+
     async def set_volume_start(self, volume_start: int) -> None:
-        data = f"<PowerOnLevel>{volume_start}</PowerOnLevel>"
-        path = f"/ajax/audio/set_config?type=7&data={quote(data)}"
-        await self.get(path)
+        data = f"<PowerOnLevel>{int(volume_start)}</PowerOnLevel>"
+        await self.get(self._audio_set_config_path(data))
 
     async def set_volume_max(self, volume_max: int) -> None:
-        data = f"<Limit>{volume_max}</Limit>"
-        path = f"/ajax/audio/set_config?type=7&data={quote(data)}"
-        await self.get(path)
+        data = f"<Limit>{int(volume_max)}</Limit>"
+        await self.get(self._audio_set_config_path(data))
 
     async def set_zone_power(self, zone_tag: str, power: bool) -> None:
         data = f"<{zone_tag}><Power>{1 if power else 0}</Power></{zone_tag}>"
@@ -103,13 +111,11 @@ class DenonHttpClient:
             f"<SurroundParameter><Subwoofer>{1 if power else 0}</Subwoofer>"
             "</SurroundParameter>"
         )
-        path = f"/ajax/audio/set_config?type=4&data={quote(data)}"
-        await self.get(path)
+        await self.get(self._audio_set_config_path(data, config_type=4))
 
     async def set_subwoofer_level(self, level_tag: str, level: float) -> None:
         data = f"<{level_tag}>{level}</{level_tag}>"
-        path = f"/ajax/audio/set_config?type=3&data={quote(data)}"
-        await self.get(path)
+        await self.get(self._audio_set_config_path(data, config_type=3))
 
     async def get_volume_config(self) -> tuple[int, int]:
         xml = await self.get("/ajax/audio/get_config?type=7")

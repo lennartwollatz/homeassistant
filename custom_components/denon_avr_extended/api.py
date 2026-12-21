@@ -165,8 +165,8 @@ class DenonAvrApi:
                 state.play_state = await self._heos.get_play_state(pid)
 
             state.zones = await self._http.get_zones()
-            # Reihenfolge wie im Smarthome-Backend (Limit, PowerOnLevel)
-            state.volume_start, state.volume_max = await self._http.get_volume_config()
+            # Limit = max. Lautstärke, PowerOnLevel = Einschalt-Lautstärke
+            state.volume_max, state.volume_start = await self._http.get_volume_config()
             state.sources = await self._http.get_sources(self._selected_source_index)
             for src in state.sources:
                 if src.selected:
