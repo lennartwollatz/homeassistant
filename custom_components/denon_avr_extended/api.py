@@ -63,13 +63,11 @@ class DenonAvrApi:
         return await self._http.is_receiver()
 
     async def ensure_pid(self) -> int:
-        if self._pid > 0 and time.monotonic() - self._pid_resolved_at < PID_CACHE_SECONDS:
+        if (
+            self._pid > 0
+            and time.monotonic() - self._pid_resolved_at < PID_CACHE_SECONDS
+        ):
             return self._pid
-        players = await self._heos.get_players()
-        if not players:
-            return self._pid
-
-        device_name = self.name.strip().lower()
 
         def read_pid(player: dict) -> int:
             raw = player.get("pid")
@@ -78,10 +76,14 @@ class DenonAvrApi:
             except (TypeError, ValueError):
                 return 0
 
+        players = await self._heos.get_players()
+        device_name = self.name.strip().lower()
         match = None
+
         if self._pid > 0 and any(read_pid(p) == self._pid for p in players):
             self._pid_resolved_at = time.monotonic()
             return self._pid
+
         if device_name:
             match = next(
                 (
@@ -102,23 +104,56 @@ class DenonAvrApi:
                 None,
             )
         if not match:
+            host = self.host.replace("[", "").replace("]", "")
             match = next(
                 (
                     p
                     for p in players
-                    if str(p.get("ip", "")).replace("[", "").replace("]", "")
-                    == self.host
+                    if str(p.get("ip", "")).replace("[", "").replace("]", "") == host
                 ),
                 None,
             )
-        if not match and len(players) == 1:
+        if not match and players:
             match = players[0]
+
+        candidates: list[int] = []
         if match:
-            new_pid = read_pid(match)
-            if new_pid > 0:
-                self._pid = new_pid
+            pid = read_pid(match)
+            if pid > 0:
+                candidates.append(pid)
+        for player in players:
+            pid = read_pid(player)
+            if pid > 0 and pid not in candidates:
+                candidates.append(pid)
+        if not candidates and await self.validate():
+            # Wie im Smarthome-Backend: Default pid=1 für AVR/HEOS-Host
+            candidates.append(1)
+
+        for pid in candidates:
+            if await self._heos.ping_player(pid):
+                self._pid = pid
                 self._pid_resolved_at = time.monotonic()
+                if pid != candidates[0]:
+                    _LOGGER.info(
+                        "HEOS Player-ID %s für %s ermittelt", pid, self.host
+                    )
+                return self._pid
+
+        _LOGGER.warning(
+            "Keine gültige HEOS Player-ID für %s (Kandidaten: %s)",
+            self.host,
+            candidates,
+        )
         return self._pid
+
+    async def require_pid(self) -> int:
+        pid = await self.ensure_pid()
+        if pid <= 0:
+            raise RuntimeError(
+                "Keine gültige HEOS Player-ID. "
+                "Integration neu einrichten und optional Player-ID (pid) angeben."
+            )
+        return pid
 
     async def update(self) -> ReceiverState:
         state = ReceiverState()
@@ -144,27 +179,27 @@ class DenonAvrApi:
         return state
 
     async def set_volume(self, level: int) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.set_volume(pid, level)
 
     async def set_mute(self, mute: bool) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.set_mute(pid, mute)
 
     async def set_play_state(self, state: str) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.set_play_state(pid, state)
 
     async def play_next(self) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.play_next(pid)
 
     async def play_previous(self) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.play_previous(pid)
 
     async def play_url(self, url: str) -> None:
-        pid = await self.ensure_pid()
+        pid = await self.require_pid()
         await self._heos.play_stream(pid, url)
 
     async def set_zone_power(self, zone_tag: str, power: bool) -> None:

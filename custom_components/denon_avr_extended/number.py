@@ -6,6 +6,7 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -83,7 +84,10 @@ class DenonMainVolumeNumber(DenonNumberBase):
         return float(vol) if vol is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
-        await self.coordinator.api.set_volume(int(round(value)))
+        try:
+            await self.coordinator.api.set_volume(int(round(value)))
+        except RuntimeError as err:
+            raise HomeAssistantError(str(err)) from err
         await self.coordinator.async_request_refresh()
 
 
@@ -153,7 +157,7 @@ class DenonSubwooferLevelNumber(DenonNumberBase):
         self._attr_native_min_value = -12
         self._attr_native_max_value = 12
         self._attr_native_step = 0.5
-        self._attr_native_unit_of_measurement = UnitOfSoundPressure.DECIBEL
+        self._attr_native_unit_of_measurement = "dB"
 
     @property
     def native_value(self) -> float | None:

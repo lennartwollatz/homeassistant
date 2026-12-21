@@ -13,6 +13,16 @@ from .const import DEFAULT_PORT_HEOS, HEOS_COMMAND_TIMEOUT, HEOS_CONNECT_TIMEOUT
 _LOGGER = logging.getLogger(__name__)
 
 
+def _friendly_heos_error(message: str) -> str:
+    if "ID Not Valid" in message or "pid=0" in message:
+        return (
+            "HEOS Player-ID ungültig. "
+            "Bitte Integration neu laden; bei Bedarf in der Einrichtung die Player-ID (pid) angeben "
+            "(oft 1 beim Denon AVR)."
+        )
+    return message
+
+
 def decode_heos_token(token: str) -> str:
     from urllib.parse import unquote_plus
 
@@ -142,9 +152,8 @@ class HeosClient:
             await self._writer.drain()
             response = await self._wait_for_response(command)
             if response.get("result") == "fail":
-                raise RuntimeError(
-                    response.get("message") or f"HEOS command failed: {command}"
-                )
+                raw = response.get("message") or f"HEOS command failed: {command}"
+                raise RuntimeError(_friendly_heos_error(str(raw)))
             return response
 
     async def get_players(self) -> list[dict[str, Any]]:
@@ -156,7 +165,17 @@ class HeosClient:
         nested = record.get("players") or record.get("Players")
         if isinstance(nested, list):
             return [p for p in nested if isinstance(p, dict)]
+        if record.get("pid") is not None:
+            return [record]
         return []
+
+    async def ping_player(self, pid: int) -> bool:
+        """True if player/get_volume succeeds for this pid."""
+        try:
+            await self.get_volume(pid)
+            return True
+        except (RuntimeError, TimeoutError, OSError):
+            return False
 
     async def get_volume(self, pid: int) -> int | None:
         response = await self.send("player/get_volume", {"pid": pid})
