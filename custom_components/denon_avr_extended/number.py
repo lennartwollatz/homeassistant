@@ -1,4 +1,4 @@
-"""Number platform: limits and subwoofer levels (Lautstärke nur via Media Player/HEOS)."""
+"""Number platform: limits and subwoofer levels."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import DenonAvrCoordinator
 from .discovery import DynamicEntityController
-from .media_player import coordinator_entry_id
+from .entity import coordinator_entry_id
 
 
 def _subwoofer_entities(coordinator: DenonAvrCoordinator) -> list[NumberEntity]:

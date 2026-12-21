@@ -19,7 +19,7 @@ async def async_remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -
     for entity_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
         unique_id = entity_entry.unique_id or ""
 
-        if unique_id.endswith("_main_volume"):
+        if unique_id.endswith("_main_volume") or unique_id.endswith("_media"):
             registry.async_remove(entity_entry.entity_id)
             continue
 

@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import DenonAvrCoordinator
 from .discovery import DynamicEntityController
-from .media_player import coordinator_entry_id
+from .entity import coordinator_entry_id
 
 
 def _zone_entities(coordinator: DenonAvrCoordinator) -> list[SwitchEntity]:

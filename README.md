@@ -2,7 +2,7 @@
 
 Custom Integration basierend auf dem Denon-Modul aus dem [Smarthome-Projekt](C:\Users\LennartWollatz\Documents\Entwicklung\smarthome). Sie kombiniert:
 
-- **HEOS** (TCP Port `1255`) – Lautstärke, Stummschaltung, Wiedergabe, Streams
+- **HEOS** (TCP Port `1255`) – optional Status (z. B. Wiedergabestatus-Sensor); Wiedergabe/Lautstärke bitte über die bestehende Denon-/HEOS-Integration in HA
 - **Denon HTTPS-AJAX-API** (Port `10443`) – Zonen, Eingänge, Subwoofer, Lautstärke-Limits
 
 ## Installation
@@ -22,10 +22,10 @@ Danach:
 
 | Plattform | Funktion |
 |-----------|----------|
-| `media_player` | Wiedergabe, Lautstärke, Stummschaltung, URL-Streams |
 | `switch` | Zonen ein/aus, Subwoofer aktiv |
 | `select` | Aktiver Eingang (Hauptzone) |
 | `number` | Lautstärke-Maximum, Einschalt-Lautstärke, Subwoofer-Pegel |
+| `sensor` | Wiedergabestatus, aktive Quelle, Subwoofer-Pegel (Anzeige) |
 
 ## Voraussetzungen
 

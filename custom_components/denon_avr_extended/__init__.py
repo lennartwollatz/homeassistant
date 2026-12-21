@@ -18,7 +18,6 @@ from .host import normalize_denon_host
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [
-    Platform.MEDIA_PLAYER,
     Platform.SWITCH,
     Platform.SELECT,
     Platform.NUMBER,
@@ -28,9 +27,14 @@ PLATFORMS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from config entry."""
+    host = normalize_denon_host(entry.data[CONF_HOST])
+    if host and host != entry.data.get(CONF_HOST):
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_HOST: host}
+        )
     session = async_get_clientsession(hass)
     api = DenonAvrApi(
-        entry.data[CONF_HOST],
+        host or entry.data[CONF_HOST],
         session,
         pid=entry.data.get(CONF_PID),
         name=entry.data.get(CONF_NAME),
