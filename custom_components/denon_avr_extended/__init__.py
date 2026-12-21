@@ -11,8 +11,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import DenonAvrApi
 from .cleanup import async_remove_stale_entities
-from .const import CONF_PID, DOMAIN
+from .const import CONF_HOST, CONF_PID, DOMAIN
 from .coordinator import DenonAvrCoordinator
+from .host import normalize_denon_host
 
 _LOGGER = logging.getLogger(__name__)
 

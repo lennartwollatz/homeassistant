@@ -16,10 +16,49 @@ from .denon_http import (
     map_zone_tag,
 )
 from .heos_client import HeosClient
+from .host import normalize_denon_host
 
 _LOGGER = logging.getLogger(__name__)
 
 PID_CACHE_SECONDS = 60
+DEFAULT_HEOS_PID = 1
+
+
+def read_heos_pid(player: dict) -> int:
+    raw = player.get("pid")
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
+def find_matching_heos_player(
+    players: list[dict],
+    host: str,
+    device_name: str,
+) -> dict | None:
+    """Wie findMatchingPlayer / setPlayerInfo im Smarthome HEOS-Discover."""
+    clean_host = normalize_denon_host(host)
+    device_name_norm = device_name.strip().lower()
+
+    for player in players:
+        player_ip = str(player.get("ip", "")).replace("[", "").replace("]", "")
+        if player_ip and player_ip == clean_host:
+            return player
+
+    if device_name_norm:
+        for player in players:
+            name = str(player.get("name", "")).strip().lower()
+            if name == device_name_norm:
+                return player
+        for player in players:
+            name = str(player.get("name", "")).strip().lower()
+            if device_name_norm in name or name in device_name_norm:
+                return player
+
+    if len(players) == 1:
+        return players[0]
+    return None
 
 
 def play_state_from_heos(value: str | None) -> str:
@@ -59,11 +98,11 @@ class DenonAvrApi:
         pid: int | None = None,
         name: str | None = None,
     ) -> None:
-        self.host = host
-        self.name = name or host
-        self._pid = pid or 0
-        self._http = DenonHttpClient(host, session)
-        self._heos = HeosClient(host)
+        self.host = normalize_denon_host(host)
+        self.name = name or self.host
+        self._pid = int(pid) if pid else 0
+        self._http = DenonHttpClient(self.host, session)
+        self._heos = HeosClient(self.host)
         self._pid_resolved_at = 0.0
         self._selected_source_index: str | None = None
 
@@ -84,80 +123,40 @@ class DenonAvrApi:
         ):
             return self._pid
 
-        def read_pid(player: dict) -> int:
-            raw = player.get("pid")
-            try:
-                return int(raw)
-            except (TypeError, ValueError):
-                return 0
-
         players = await self._heos.get_players()
-        device_name = self.name.strip().lower()
-        match = None
-
-        if self._pid > 0 and any(read_pid(p) == self._pid for p in players):
+        if self._pid > 0 and any(read_heos_pid(p) == self._pid for p in players):
             self._pid_resolved_at = time.monotonic()
             return self._pid
 
-        if device_name:
-            match = next(
-                (
-                    p
-                    for p in players
-                    if str(p.get("name", "")).strip().lower() == device_name
-                ),
-                None,
-            )
-        if not match and device_name:
-            match = next(
-                (
-                    p
-                    for p in players
-                    if device_name in str(p.get("name", "")).strip().lower()
-                    or str(p.get("name", "")).strip().lower() in device_name
-                ),
-                None,
-            )
-        if not match:
-            host = self.host.replace("[", "").replace("]", "")
-            match = next(
-                (
-                    p
-                    for p in players
-                    if str(p.get("ip", "")).replace("[", "").replace("]", "") == host
-                ),
-                None,
-            )
-        if not match and players:
-            match = players[0]
-
+        match = find_matching_heos_player(players, self.host, self.name)
         candidates: list[int] = []
+        if self._pid > 0:
+            candidates.append(self._pid)
         if match:
-            pid = read_pid(match)
-            if pid > 0:
-                candidates.append(pid)
-        for player in players:
-            pid = read_pid(player)
-            if pid > 0 and pid not in candidates:
-                candidates.append(pid)
-        if not candidates and await self.validate():
-            # Wie im Smarthome-Backend: Default pid=1 für AVR/HEOS-Host
-            candidates.append(1)
+            matched_pid = read_heos_pid(match)
+            if matched_pid > 0 and matched_pid not in candidates:
+                candidates.append(matched_pid)
+        if DEFAULT_HEOS_PID not in candidates:
+            candidates.append(DEFAULT_HEOS_PID)
 
         for pid in candidates:
             if await self._heos.ping_player(pid):
+                if pid != self._pid:
+                    _LOGGER.info(
+                        "HEOS Player-ID %s für %s (%s)",
+                        pid,
+                        self.host,
+                        match.get("name") if match else "Default",
+                    )
                 self._pid = pid
                 self._pid_resolved_at = time.monotonic()
-                if pid != candidates[0]:
-                    _LOGGER.info(
-                        "HEOS Player-ID %s für %s ermittelt", pid, self.host
-                    )
                 return self._pid
 
         _LOGGER.warning(
-            "Keine gültige HEOS Player-ID für %s (Kandidaten: %s)",
+            "Keine gültige HEOS Player-ID für %s (Kandidaten: %s, Spieler: %s)",
             self.host,
             candidates,
+            [read_heos_pid(p) for p in players],
         )
         return self._pid
 
