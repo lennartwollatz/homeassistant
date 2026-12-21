@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import DenonAvrCoordinator
+from .entity import DOMAIN_ICON
 
 
 async def async_setup_entry(
@@ -45,13 +46,14 @@ class DenonAvrMediaPlayer(CoordinatorEntity[DenonAvrCoordinator], MediaPlayerEnt
         self._attr_unique_id = f"{entry_id_prefix(coordinator)}_media"
         self._attr_name = coordinator.api.name
         self._attr_has_entity_name = True
+        self._attr_icon = DOMAIN_ICON
 
     @property
     def device_info(self) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, coordinator_entry_id(self.coordinator))},
             manufacturer="Denon",
-            model="AVR (Extended)",
+            model="VSX AVR",
             name=self.coordinator.api.name,
         )
 
