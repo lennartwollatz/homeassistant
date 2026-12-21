@@ -1,0 +1,11 @@
+{
+  "domain": "denon_avr_extended",
+  "name": "Denon AVR Extended",
+  "codeowners": ["@local"],
+  "config_flow": true,
+  "documentation": "https://github.com/local/denon_avr_extended",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": ["aiohttp>=3.9.0"],
+  "version": "1.0.0"
+}

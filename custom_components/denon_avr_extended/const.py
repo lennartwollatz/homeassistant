@@ -1,0 +1,19 @@
+"""Constants for Denon AVR Extended."""
+
+DOMAIN = "denon_avr_extended"
+
+CONF_HOST = "host"
+CONF_PID = "pid"
+
+DEFAULT_NAME = "Denon AVR"
+DEFAULT_PORT_HEOS = 1255
+DEFAULT_PORT_HTTP = 10443
+
+HEOS_CONNECT_TIMEOUT = 10
+HEOS_COMMAND_TIMEOUT = 10
+HTTP_TIMEOUT = 15
+
+SCAN_INTERVAL = 30
+
+ATTR_ZONE_TAG = "zone_tag"
+ATTR_SOURCE_INDEX = "source_index"

@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Denon AVR Extended",
+        "description": "Gib die IP-Adresse deines Denon/Marantz AVR ein. Die Integration nutzt HEOS (TCP 1255) und die erweiterte HTTPS-API (Port 10443) wie im Smarthome-Projekt.",
+        "data": {
+          "host": "Host (IP-Adresse)",
+          "name": "Name",
+          "pid": "HEOS Player-ID (optional, wird sonst automatisch ermittelt)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung fehlgeschlagen oder kein Denon-Receiver erkannt (SourceList)."
+    },
+    "abort": {
+      "already_configured": "Dieser Receiver ist bereits eingerichtet."
+    }
+  }
+}

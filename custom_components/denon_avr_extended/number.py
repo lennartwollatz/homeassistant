@@ -1,0 +1,114 @@
+"""Number platform for volume limits and subwoofer levels."""
+
+from __future__ import annotations
+
+from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+from .coordinator import DenonAvrCoordinator
+from .media_player import coordinator_entry_id
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    coordinator: DenonAvrCoordinator = entry.runtime_data
+    entities: list[NumberEntity] = [
+        DenonVolumeMaxNumber(coordinator),
+        DenonVolumeStartNumber(coordinator),
+    ]
+    for sub in coordinator.data.subwoofers:
+        entities.append(DenonSubwooferLevelNumber(coordinator, sub.name))
+    async_add_entities(entities)
+
+
+class DenonNumberBase(CoordinatorEntity[DenonAvrCoordinator], NumberEntity):
+    """Base number entity."""
+
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.BOX
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return DeviceInfo(
+            identifiers={(DOMAIN, coordinator_entry_id(self.coordinator))},
+        )
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success
+
+
+class DenonVolumeMaxNumber(DenonNumberBase):
+    """Maximum volume limit."""
+
+    def __init__(self, coordinator: DenonAvrCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_volume_max"
+        self._attr_name = "Lautstärke-Maximum"
+        self._attr_native_min_value = 0
+        self._attr_native_max_value = 98
+        self._attr_native_step = 1
+
+    @property
+    def native_value(self) -> float | None:
+        return float(self.coordinator.data.volume_max)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.api.set_volume_max(int(value))
+        await self.coordinator.async_request_refresh()
+
+
+class DenonVolumeStartNumber(DenonNumberBase):
+    """Power-on volume level."""
+
+    def __init__(self, coordinator: DenonAvrCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_volume_start"
+        self._attr_name = "Einschalt-Lautstärke"
+        self._attr_native_min_value = 0
+        self._attr_native_max_value = 98
+        self._attr_native_step = 1
+
+    @property
+    def native_value(self) -> float | None:
+        return float(self.coordinator.data.volume_start)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.api.set_volume_start(int(value))
+        await self.coordinator.async_request_refresh()
+
+
+class DenonSubwooferLevelNumber(DenonNumberBase):
+    """Subwoofer level in dB."""
+
+    def __init__(self, coordinator: DenonAvrCoordinator, sub_name: str) -> None:
+        super().__init__(coordinator)
+        self._sub_name = sub_name
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_sub_{sub_name.lower().replace(' ', '_')}"
+        self._attr_name = f"{sub_name} Pegel"
+        self._attr_native_min_value = -12
+        self._attr_native_max_value = 12
+        self._attr_native_step = 0.5
+        self._attr_native_unit_of_measurement = "dB"
+
+    @property
+    def native_value(self) -> float | None:
+        sub = next(
+            (s for s in self.coordinator.data.subwoofers if s.name == self._sub_name),
+            None,
+        )
+        return sub.db if sub else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.api.set_subwoofer_level(
+            self._sub_name, value, self.coordinator.data.subwoofers
+        )
+        await self.coordinator.async_request_refresh()

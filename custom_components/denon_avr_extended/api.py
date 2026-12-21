@@ -1,0 +1,191 @@
+"""Combined Denon HTTP + HEOS API for one receiver."""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+
+import aiohttp
+
+from .denon_http import (
+    DenonHttpClient,
+    DenonSource,
+    DenonSubwoofer,
+    DenonZone,
+    map_zone_tag,
+    resolve_subwoofer_tag,
+)
+from .heos_client import HeosClient
+
+_LOGGER = logging.getLogger(__name__)
+
+PID_CACHE_SECONDS = 60
+
+
+@dataclass
+class ReceiverState:
+    """Cached state for coordinator."""
+
+    volume: int | None = None
+    muted: bool | None = None
+    play_state: str | None = None
+    zones: list[DenonZone] = field(default_factory=list)
+    sources: list[DenonSource] = field(default_factory=list)
+    subwoofers: list[DenonSubwoofer] = field(default_factory=list)
+    volume_max: int = 0
+    volume_start: int = 0
+    available: bool = True
+
+
+class DenonAvrApi:
+    """Facade matching smarthome DenonReceiver capabilities."""
+
+    def __init__(
+        self,
+        host: str,
+        session: aiohttp.ClientSession,
+        pid: int | None = None,
+        name: str | None = None,
+    ) -> None:
+        self.host = host
+        self.name = name or host
+        self._pid = pid or 0
+        self._http = DenonHttpClient(host, session)
+        self._heos = HeosClient(host)
+        self._pid_resolved_at = 0.0
+        self._selected_source_index: str | None = None
+
+    async def close(self) -> None:
+        await self._heos.disconnect()
+
+    async def validate(self) -> bool:
+        return await self._http.is_receiver()
+
+    async def ensure_pid(self) -> int:
+        if self._pid > 0 and time.monotonic() - self._pid_resolved_at < PID_CACHE_SECONDS:
+            return self._pid
+        players = await self._heos.get_players()
+        if not players:
+            return self._pid
+
+        device_name = self.name.strip().lower()
+
+        def read_pid(player: dict) -> int:
+            raw = player.get("pid")
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                return 0
+
+        match = None
+        if self._pid > 0 and any(read_pid(p) == self._pid for p in players):
+            self._pid_resolved_at = time.monotonic()
+            return self._pid
+        if device_name:
+            match = next(
+                (
+                    p
+                    for p in players
+                    if str(p.get("name", "")).strip().lower() == device_name
+                ),
+                None,
+            )
+        if not match and device_name:
+            match = next(
+                (
+                    p
+                    for p in players
+                    if device_name in str(p.get("name", "")).strip().lower()
+                    or str(p.get("name", "")).strip().lower() in device_name
+                ),
+                None,
+            )
+        if not match:
+            match = next(
+                (
+                    p
+                    for p in players
+                    if str(p.get("ip", "")).replace("[", "").replace("]", "")
+                    == self.host
+                ),
+                None,
+            )
+        if not match and len(players) == 1:
+            match = players[0]
+        if match:
+            new_pid = read_pid(match)
+            if new_pid > 0:
+                self._pid = new_pid
+                self._pid_resolved_at = time.monotonic()
+        return self._pid
+
+    async def update(self) -> ReceiverState:
+        state = ReceiverState()
+        try:
+            pid = await self.ensure_pid()
+            if pid > 0:
+                state.volume = await self._heos.get_volume(pid)
+                state.muted = await self._heos.get_mute(pid)
+                state.play_state = await self._heos.get_play_state(pid)
+
+            state.zones = await self._http.get_zones()
+            # Reihenfolge wie im Smarthome-Backend (Limit, PowerOnLevel)
+            state.volume_start, state.volume_max = await self._http.get_volume_config()
+            state.sources = await self._http.get_sources(self._selected_source_index)
+            for src in state.sources:
+                if src.selected:
+                    self._selected_source_index = src.index
+            state.subwoofers = await self._http.get_subwoofers()
+            state.available = True
+        except (TimeoutError, ConnectionError, RuntimeError, OSError) as err:
+            _LOGGER.debug("Receiver update failed %s: %s", self.host, err)
+            state.available = False
+        return state
+
+    async def set_volume(self, level: int) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.set_volume(pid, level)
+
+    async def set_mute(self, mute: bool) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.set_mute(pid, mute)
+
+    async def set_play_state(self, state: str) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.set_play_state(pid, state)
+
+    async def play_next(self) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.play_next(pid)
+
+    async def play_previous(self) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.play_previous(pid)
+
+    async def play_url(self, url: str) -> None:
+        pid = await self.ensure_pid()
+        await self._heos.play_stream(pid, url)
+
+    async def set_zone_power(self, zone_name: str, power: bool) -> None:
+        tag = map_zone_tag(zone_name)
+        await self._http.set_zone_power(tag, power)
+
+    async def set_source(self, source_index: str) -> None:
+        await self._http.set_source(source_index)
+        self._selected_source_index = source_index
+
+    async def set_volume_max(self, value: int) -> None:
+        await self._http.set_volume_max(value)
+
+    async def set_volume_start(self, value: int) -> None:
+        await self._http.set_volume_start(value)
+
+    async def set_subwoofer_power(self, power: bool) -> None:
+        await self._http.set_subwoofer_power(power)
+
+    async def set_subwoofer_level(
+        self, subwoofer_name: str, level: float, subwoofers: list[DenonSubwoofer]
+    ) -> None:
+        tag = resolve_subwoofer_tag(subwoofer_name, subwoofers)
+        await self._http.set_subwoofer_level(tag, level)

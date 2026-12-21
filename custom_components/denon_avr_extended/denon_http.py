@@ -1,0 +1,258 @@
+"""Denon receiver HTTP API (port 10443) – ported from smarthome HeosDeviceController."""
+
+from __future__ import annotations
+
+import logging
+import re
+import ssl
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
+
+import aiohttp
+
+from .const import DEFAULT_PORT_HTTP, HTTP_TIMEOUT
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class DenonSource:
+    """Input source on the AVR."""
+
+    index: str
+    name: str
+    selected: bool = False
+
+
+@dataclass
+class DenonZone:
+    """AVR zone (Main / Zone2 / Zone3)."""
+
+    tag: str
+    display_name: str
+    power: bool = False
+
+
+@dataclass
+class DenonSubwoofer:
+    """Subwoofer level entry."""
+
+    id: str
+    name: str
+    power: bool
+    db: float
+
+
+class DenonHttpClient:
+    """HTTPS client for Denon AJAX endpoints."""
+
+    def __init__(self, host: str, session: aiohttp.ClientSession) -> None:
+        self._host = host
+        self._session = session
+        self._ssl = ssl.create_default_context()
+        self._ssl.check_hostname = False
+        self._ssl.verify_mode = ssl.CERT_NONE
+
+    async def get(self, path_and_query: str) -> str:
+        url = f"https://{self._host}:{DEFAULT_PORT_HTTP}{path_and_query}"
+        try:
+            async with self._session.get(
+                url,
+                ssl=self._ssl,
+                timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT),
+            ) as response:
+                body = await response.text()
+                _LOGGER.debug("Denon GET %s -> %s", url, response.status)
+                return body
+        except TimeoutError as err:
+            raise TimeoutError(f"Denon GET timeout: {url}") from err
+        except aiohttp.ClientError as err:
+            _LOGGER.error("Denon GET failed %s: %s", url, err)
+            raise
+
+    async def is_receiver(self) -> bool:
+        try:
+            xml = await self.get("/ajax/globals/get_config?type=7")
+            return bool(xml and "SourceList" in xml)
+        except (TimeoutError, aiohttp.ClientError, OSError):
+            return False
+
+    async def set_volume_start(self, volume_start: int) -> None:
+        data = f"<PowerOnLevel>{volume_start}</PowerOnLevel>"
+        path = f"/ajax/audio/set_config?type=7&data={quote(data)}"
+        await self.get(path)
+
+    async def set_volume_max(self, volume_max: int) -> None:
+        data = f"<Limit>{volume_max}</Limit>"
+        path = f"/ajax/audio/set_config?type=7&data={quote(data)}"
+        await self.get(path)
+
+    async def set_zone_power(self, zone_tag: str, power: bool) -> None:
+        data = f"<{zone_tag}><Power>{1 if power else 0}</Power></{zone_tag}>"
+        path = f"/ajax/globals/set_config?type=4&data={quote(data)}"
+        await self.get(path)
+
+    async def set_source(self, source_index: str, zone_index: str = "1") -> None:
+        data = f'<Source zone="{zone_index}" index="{source_index}"></Source>'
+        path = f"/ajax/globals/set_config?type=7&data={quote(data)}"
+        await self.get(path)
+
+    async def set_subwoofer_power(self, power: bool) -> None:
+        data = (
+            f"<SurroundParameter><Subwoofer>{1 if power else 0}</Subwoofer>"
+            "</SurroundParameter>"
+        )
+        path = f"/ajax/audio/set_config?type=4&data={quote(data)}"
+        await self.get(path)
+
+    async def set_subwoofer_level(self, level_tag: str, level: float) -> None:
+        data = f"<{level_tag}>{level}</{level_tag}>"
+        path = f"/ajax/audio/set_config?type=3&data={quote(data)}"
+        await self.get(path)
+
+    async def get_volume_config(self) -> tuple[int, int]:
+        xml = await self.get("/ajax/audio/get_config?type=7")
+        limit = _parse_tag_value(xml, "Limit")
+        power_on = _parse_tag_value(xml, "PowerOnLevel")
+        vol_max = int(limit) if limit.isdigit() else 0
+        vol_start = int(power_on) if power_on.isdigit() else 0
+        return vol_max, vol_start
+
+    async def get_sources(self, selected_index: str | None) -> list[DenonSource]:
+        xml = await self.get("/ajax/globals/get_config?type=7")
+        return _parse_sources(xml, selected_index)
+
+    async def get_zones(self) -> list[DenonZone]:
+        power_xml, rename_xml = await self._gather(
+            self.get("/ajax/globals/get_config?type=4"),
+            self.get("/ajax/globals/get_config?type=6"),
+        )
+        power_map = _parse_zone_power(power_xml)
+        rename_map = _parse_zone_rename(rename_xml)
+        tags = set(power_map) | set(rename_map)
+        return [
+            DenonZone(
+                tag=tag,
+                display_name=rename_map.get(tag, tag),
+                power=power_map.get(tag, False),
+            )
+            for tag in sorted(tags)
+        ]
+
+    async def get_subwoofers(self) -> list[DenonSubwoofer]:
+        level_xml, power_xml = await self._gather(
+            self.get("/ajax/audio/get_config?type=3"),
+            self.get("/ajax/audio/get_config?type=4"),
+        )
+        level_map = _parse_subwoofer_levels(level_xml)
+        global_power = _parse_subwoofer_power_flag(power_xml)
+        result: list[DenonSubwoofer] = []
+        for idx, db in sorted(level_map.items()):
+            result.append(
+                DenonSubwoofer(
+                    id=str(idx),
+                    name=f"Subwoofer {idx}",
+                    power=global_power,
+                    db=db,
+                )
+            )
+        return result
+
+    @staticmethod
+    async def _gather(*coros: Any) -> tuple[Any, ...]:
+        import asyncio
+
+        return tuple(await asyncio.gather(*coros))
+
+
+def map_zone_tag(zone_name: str) -> str:
+    normalized = zone_name.lower().strip()
+    if normalized in ("zone2", "zone 2"):
+        return "Zone2"
+    if normalized in ("zone3", "zone 3"):
+        return "Zone3"
+    return "MainZone"
+
+
+def resolve_subwoofer_tag(name: str, subwoofers: list[DenonSubwoofer]) -> str:
+    if not subwoofers:
+        return "SubwooferLevel1"
+    for i, sw in enumerate(subwoofers):
+        if sw.name.lower() == name.lower():
+            return "SubwooferLevel1" if i == 0 else "SubwooferLevel2"
+    return "SubwooferLevel1"
+
+
+def _parse_tag_value(xml: str, tag: str) -> str:
+    match = re.search(rf"<{tag}>(.*?)</{tag}>", xml, re.IGNORECASE | re.DOTALL)
+    return (match.group(1) if match else "").strip()
+
+
+def _parse_subwoofer_levels(xml: str) -> dict[int, float]:
+    result: dict[int, float] = {}
+    for idx in (1, 2):
+        value = _parse_tag_value(xml, f"SubwooferLevel{idx}")
+        if value:
+            try:
+                result[idx] = float(value.strip())
+            except ValueError:
+                pass
+    return result
+
+
+def _parse_subwoofer_power_flag(xml: str) -> bool:
+    return _parse_tag_value(xml, "Subwoofer") == "1"
+
+
+def _parse_zone_power(xml: str) -> dict[str, bool]:
+    result: dict[str, bool] = {}
+    list_match = re.search(
+        r"<listGlobals>([\s\S]*?)</listGlobals>", xml, re.IGNORECASE
+    )
+    if not list_match:
+        return result
+    zone_block = list_match.group(1)
+    for match in re.finditer(r"<([A-Za-z0-9]+)>([\s\S]*?)</\1>", zone_block):
+        tag, block = match.group(1), match.group(2)
+        power = _parse_tag_value(block, "Power")
+        if power:
+            result[tag] = power == "1"
+    return result
+
+
+def _parse_zone_rename(xml: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    root_match = re.search(r"<ZoneRename>([\s\S]*?)</ZoneRename>", xml, re.IGNORECASE)
+    if not root_match:
+        return result
+    for match in re.finditer(r"<([A-Za-z0-9]+)>([\s\S]*?)</\1>", root_match.group(1)):
+        tag, value = match.group(1), match.group(2).strip()
+        if value:
+            result[tag] = value
+    return result
+
+
+def _parse_sources(xml: str, selected_index: str | None) -> list[DenonSource]:
+    result: list[DenonSource] = []
+    source_list = re.search(r"<SourceList>([\s\S]*?)</SourceList>", xml, re.IGNORECASE)
+    if not source_list:
+        return result
+    zone_match = re.search(
+        r"<Zone[^>]*>([\s\S]*?)</Zone>", source_list.group(1), re.IGNORECASE
+    )
+    if not zone_match:
+        return result
+    for match in re.finditer(
+        r'<Source[^>]*index="([^"]+)"[^>]*>([\s\S]*?)</Source>',
+        zone_match.group(1),
+        re.IGNORECASE,
+    ):
+        index, block = match.group(1), match.group(2)
+        name = _parse_tag_value(block, "Name") or index
+        selected = selected_index is not None and selected_index == index
+        result.append(DenonSource(index=index, name=name, selected=selected))
+    if result and not any(s.selected for s in result):
+        for s in result:
+            s.selected = False
+    return result
