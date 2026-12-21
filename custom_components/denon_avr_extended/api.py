@@ -14,7 +14,6 @@ from .denon_http import (
     DenonSubwoofer,
     DenonZone,
     map_zone_tag,
-    resolve_subwoofer_tag,
 )
 from .heos_client import HeosClient
 
@@ -223,5 +222,13 @@ class DenonAvrApi:
     async def set_subwoofer_level(
         self, subwoofer_name: str, level: float, subwoofers: list[DenonSubwoofer]
     ) -> None:
-        tag = resolve_subwoofer_tag(subwoofer_name, subwoofers)
-        await self._http.set_subwoofer_level(tag, level)
+        sub = next(
+            (
+                s
+                for s in subwoofers
+                if s.name == subwoofer_name or s.id == subwoofer_name
+            ),
+            None,
+        )
+        speaker_index = sub.speaker_index if sub else "30"
+        await self._http.set_subwoofer_level(speaker_index, level)
