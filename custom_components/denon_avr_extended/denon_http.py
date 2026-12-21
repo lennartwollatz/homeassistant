@@ -130,8 +130,8 @@ class DenonHttpClient:
         await self.get(self._speakers_set_config_path(data))
 
     async def set_subwoofer_level(self, speaker_index: str, level_db: float) -> None:
-        """dB -12…+12 → XML-Wert -120…+120 (Zehntel-dB)."""
-        raw = int(round(float(level_db) * 10))
+        """dB in 0,5-Schritten; API-Wert = Zehntel-dB (3,5 dB → 35)."""
+        raw = _db_to_speaker_raw(level_db)
         data = f'<List><Speaker index="{speaker_index}">{raw}</Speaker></List>'
         await self.get(self._speakers_set_config_path(data, config_type=5))
 
@@ -179,20 +179,13 @@ class DenonHttpClient:
         speaker_levels = _parse_speaker_list_levels(levels_xml)
         result: list[DenonSubwoofer] = []
 
-        audio_level_map: dict[int, float] = {}
         for spk_index in sorted(
             allowed,
             key=lambda value: int(value) if str(value).isdigit() else 0,
         ):
-            db = speaker_levels.get(spk_index)
-            if db is None:
-                if not audio_level_map:
-                    level_xml = await self.get("/ajax/audio/get_config?type=3")
-                    audio_level_map = _parse_subwoofer_levels(level_xml)
-                if audio_level_map:
-                    db = next(iter(audio_level_map.values()))
-            if db is None:
+            if spk_index not in speaker_levels:
                 continue
+            db = speaker_levels[spk_index]
             result.append(
                 DenonSubwoofer(
                     id=str(spk_index),
@@ -274,8 +267,14 @@ def _parse_subwoofer_mode(xml: str) -> bool:
     return _parse_tag_value(xml, "SubwooferMode") == "2"
 
 
+def _db_to_speaker_raw(level_db: float) -> int:
+    """0,5-dB-Schritte, Denon erwartet Zehntel-dB als Integer."""
+    stepped_db = round(float(level_db) * 2) / 2
+    return int(round(stepped_db * 10))
+
+
 def _parse_speaker_list_levels(xml: str) -> dict[str, float]:
-    """Speaker index → dB aus speakers/get_config?type=5."""
+    """Speaker index → dB (XML-Zehntelwert / 10) aus speakers/get_config?type=5."""
     result: dict[str, float] = {}
     for match in re.finditer(
         r'<Speaker[^>]*index="([^"]+)"[^>]*>(-?\d+)</Speaker>',

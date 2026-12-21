@@ -234,5 +234,5 @@ class DenonAvrApi:
             ),
             None,
         )
-        speaker_index = sub.speaker_index if sub else "30"
+        speaker_index = sub.speaker_index if sub else "30"  # Denon Subwoofer-Kanal
         await self._http.set_subwoofer_level(speaker_index, level)
