@@ -17,3 +17,6 @@ SCAN_INTERVAL = 30
 
 ATTR_ZONE_TAG = "zone_tag"
 ATTR_SOURCE_INDEX = "source_index"
+
+# Speaker-Index in speakers/get_config?type=5 (nur diese sind Subwoofer-Pegel).
+DEFAULT_SUBWOOFER_SPEAKER_INDICES: frozenset[str] = frozenset({"8"})

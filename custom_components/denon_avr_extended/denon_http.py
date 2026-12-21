@@ -12,7 +12,11 @@ from urllib.parse import quote
 
 import aiohttp
 
-from .const import DEFAULT_PORT_HTTP, HTTP_TIMEOUT
+from .const import (
+    DEFAULT_PORT_HTTP,
+    DEFAULT_SUBWOOFER_SPEAKER_INDICES,
+    HTTP_TIMEOUT,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -158,7 +162,11 @@ class DenonHttpClient:
             for tag in sorted(tags)
         ]
 
-    async def get_subwoofers(self) -> list[DenonSubwoofer]:
+    async def get_subwoofers(
+        self,
+        subwoofer_speaker_indices: frozenset[str] | None = None,
+    ) -> list[DenonSubwoofer]:
+        allowed = subwoofer_speaker_indices or DEFAULT_SUBWOOFER_SPEAKER_INDICES
         mode_xml, levels_xml = await self._gather(
             self.get("/ajax/speakers/get_config?type=7"),
             self.get("/ajax/speakers/get_config?type=5"),
@@ -167,37 +175,27 @@ class DenonHttpClient:
         speaker_levels = _parse_speaker_list_levels(levels_xml)
         result: list[DenonSubwoofer] = []
 
-        if speaker_levels:
-            for sort_idx, (spk_index, db) in enumerate(
-                sorted(
-                    speaker_levels.items(),
-                    key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0,
-                )
-            ):
-                result.append(
-                    DenonSubwoofer(
-                        id=str(spk_index),
-                        name=f"Subwoofer {sort_idx + 1}",
-                        power=global_power,
-                        db=db,
-                        speaker_index=str(spk_index),
-                    )
-                )
-            return result
-
-        # Fallback: älteres audio/get_config?type=3, Index 30/31 wie in der Web-UI
-        level_xml = await self.get("/ajax/audio/get_config?type=3")
-        level_map = _parse_subwoofer_levels(level_xml)
-        default_indices = ("30", "31")
-        for idx, db in sorted(level_map.items()):
-            spk_index = default_indices[idx - 1] if idx <= len(default_indices) else "30"
+        audio_level_map: dict[int, float] = {}
+        for spk_index in sorted(
+            allowed,
+            key=lambda value: int(value) if str(value).isdigit() else 0,
+        ):
+            db = speaker_levels.get(spk_index)
+            if db is None:
+                if not audio_level_map:
+                    level_xml = await self.get("/ajax/audio/get_config?type=3")
+                    audio_level_map = _parse_subwoofer_levels(level_xml)
+                if audio_level_map:
+                    db = next(iter(audio_level_map.values()))
+            if db is None:
+                continue
             result.append(
                 DenonSubwoofer(
-                    id=spk_index,
-                    name=f"Subwoofer {idx}",
+                    id=str(spk_index),
+                    name="Subwoofer",
                     power=global_power,
                     db=db,
-                    speaker_index=spk_index,
+                    speaker_index=str(spk_index),
                 )
             )
         return result
