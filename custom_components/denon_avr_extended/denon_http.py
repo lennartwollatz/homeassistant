@@ -110,7 +110,9 @@ class DenonHttpClient:
         await self.get(self._audio_set_config_path(data))
 
     async def set_zone_power(self, zone_tag: str, power: bool) -> None:
-        data = f"<{zone_tag}><Power>{1 if power else 0}</Power></{zone_tag}>"
+        # Denon globals type=4: 1 = Zone an, 3 = Zone aus (Standby)
+        power_value = 1 if power else 3
+        data = f"<{zone_tag}><Power>{power_value}</Power></{zone_tag}>"
         path = f"/ajax/globals/set_config?type=4&data={quote(data)}"
         await self.get(path)
 

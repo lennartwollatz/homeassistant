@@ -73,10 +73,16 @@ class DenonAvrMediaPlayer(CoordinatorEntity[DenonAvrCoordinator], MediaPlayerEnt
         return self.coordinator.data.muted
 
     @property
-    def state(self) -> MediaPlayerState | None:
+    def extra_state_attributes(self) -> dict[str, int | str | None]:
+        return {
+            "heos_pid": self.coordinator.data.heos_pid or None,
+        }
+
+    @property
+    def state(self) -> MediaPlayerState:
         raw = self.coordinator.data.play_state
         if raw is None:
-            return None
+            return MediaPlayerState.IDLE
         mapping = {
             "play": MediaPlayerState.PLAYING,
             "pause": MediaPlayerState.PAUSED,

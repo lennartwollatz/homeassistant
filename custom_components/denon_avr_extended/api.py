@@ -22,6 +22,16 @@ _LOGGER = logging.getLogger(__name__)
 PID_CACHE_SECONDS = 60
 
 
+def play_state_from_heos(value: str | None) -> str:
+    """Wie DeviceSpeaker.playStateFromHeos im Smarthome-Backend."""
+    normalized = (value or "").strip().lower()
+    if normalized in ("play", "playing"):
+        return "play"
+    if normalized in ("pause", "paused"):
+        return "pause"
+    return "stop"
+
+
 @dataclass
 class ReceiverState:
     """Cached state for coordinator."""
@@ -35,6 +45,7 @@ class ReceiverState:
     subwoofer_power: bool = False
     volume_max: int = 0
     volume_start: int = 0
+    heos_pid: int = 0
     available: bool = True
 
 
@@ -58,6 +69,10 @@ class DenonAvrApi:
 
     async def close(self) -> None:
         await self._heos.disconnect()
+
+    @property
+    def pid(self) -> int:
+        return self._pid
 
     async def validate(self) -> bool:
         return await self._http.is_receiver()
@@ -155,17 +170,31 @@ class DenonAvrApi:
             )
         return pid
 
-    async def update(self) -> ReceiverState:
-        state = ReceiverState()
+    async def _update_heos(self, state: ReceiverState) -> bool:
+        """Lautstärke & Wiedergabe per HEOS player/get_* (pid)."""
         try:
             pid = await self.ensure_pid()
-            if pid > 0:
-                state.volume = await self._heos.get_volume(pid)
-                state.muted = await self._heos.get_mute(pid)
-                state.play_state = await self._heos.get_play_state(pid)
+            state.heos_pid = pid
+            if pid <= 0:
+                return False
+            volume = await self._heos.get_volume(pid)
+            muted = await self._heos.get_mute(pid)
+            play_raw = await self._heos.get_play_state(pid)
+            if volume is not None:
+                state.volume = volume
+            if muted is not None:
+                state.muted = muted
+            if play_raw is not None:
+                state.play_state = play_state_from_heos(play_raw)
+            return True
+        except (TimeoutError, ConnectionError, RuntimeError, OSError) as err:
+            _LOGGER.debug("HEOS update failed %s: %s", self.host, err)
+            return False
 
+    async def _update_http(self, state: ReceiverState) -> bool:
+        """Zonen, Quellen, Subwoofer per Denon HTTPS."""
+        try:
             state.zones = await self._http.get_zones()
-            # Limit = max. Lautstärke, PowerOnLevel = Einschalt-Lautstärke
             state.volume_max, state.volume_start = await self._http.get_volume_config()
             state.sources = await self._http.get_sources(self._selected_source_index)
             for src in state.sources:
@@ -175,10 +204,16 @@ class DenonAvrApi:
             state.subwoofers = await self._http.get_subwoofers()
             for sub in state.subwoofers:
                 sub.power = state.subwoofer_power
-            state.available = True
+            return True
         except (TimeoutError, ConnectionError, RuntimeError, OSError) as err:
-            _LOGGER.debug("Receiver update failed %s: %s", self.host, err)
-            state.available = False
+            _LOGGER.debug("HTTP update failed %s: %s", self.host, err)
+            return False
+
+    async def update(self) -> ReceiverState:
+        state = ReceiverState()
+        heos_ok = await self._update_heos(state)
+        http_ok = await self._update_http(state)
+        state.available = heos_ok or http_ok
         return state
 
     async def set_volume(self, level: int) -> None:

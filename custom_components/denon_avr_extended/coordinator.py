@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import DenonAvrApi, ReceiverState
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import CONF_PID, DOMAIN, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,4 +32,10 @@ class DenonAvrCoordinator(DataUpdateCoordinator[ReceiverState]):
         data = await self.api.update()
         if not data.available:
             raise UpdateFailed(f"Receiver {self.api.host} nicht erreichbar")
+        pid = self.api.pid
+        if pid > 0 and self.entry.data.get(CONF_PID) != pid:
+            self.hass.config_entries.async_update_entry(
+                self.entry,
+                data={**self.entry.data, CONF_PID: pid},
+            )
         return data
