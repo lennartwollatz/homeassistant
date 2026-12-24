@@ -1,0 +1,75 @@
+alias: Fernseher ein
+description: >-
+  TV oder eine Denon-Zone an (Balkon/Wohnzimmer/ZONE3): Steckdose, TV-Audio bei
+  TV-Start, Subwoofer-Steckdose; 7–22:30 Subwoofer im Receiver aktivieren.
+variables:
+  receiver_zones:
+    - switch.denon_avr_zone_zone3
+    - switch.denon_avr_zone_balkon
+    - switch.denon_avr_zone_wohnzimmer
+triggers:
+  - trigger: or
+    triggers:
+      - trigger: state
+        id: fernseher
+        entity_id: media_player.wohnzimmer_fernseher
+        from:
+          - "off"
+          - "standby"
+          - "unavailable"
+        to:
+          - "on"
+          - "idle"
+          - "playing"
+      - trigger: switch.turned_on
+        id: receiver
+        target:
+          entity_id:
+            - switch.denon_avr_zone_zone3
+            - switch.denon_avr_zone_wohnzimmer
+            - switch.denon_avr_zone_balkon
+        options:
+          behavior: each
+          for: "00:00:00"
+actions:
+  - parallel:
+      - if:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: fernseher
+              - condition: trigger
+                id: receiver
+          - condition: and
+            conditions:
+              - condition: time
+                after: "07:00:00"
+              - condition: time
+                before: "22:30:00"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.sonoff_100266d3c5_2
+          - action: switch.turn_on
+            target:
+              entity_id: switch.denon_avr_subwoofer_aktiv
+      - if:
+          - condition: trigger
+            id: fernseher
+          - condition: state
+            entity_id: switch.sonoff_100266d3c5_1
+            state: "off"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.sonoff_100266d3c5_1
+          - delay: "00:00:03"
+          - action: switch.turn_on
+            target:
+              entity_id: switch.denon_avr_zone_wohnzimmer
+          - action: select.select_option
+            target:
+              entity_id: select.denon_avr_eingang
+            data:
+              option: TV Audio
+mode: single

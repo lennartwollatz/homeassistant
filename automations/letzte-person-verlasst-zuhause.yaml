@@ -1,0 +1,46 @@
+alias: Letzte Person verlässt Zuhause
+description: >-
+  Wenn die letzte überwachte Person Zuhause verlässt, werden alle Lichter
+  ausgeschaltet und laufende Medienwiedergaben gestoppt.
+triggers:
+  - trigger: zone.left
+    target:
+      entity_id:
+        - person.lea_beele
+        - person.lennart_wollatz
+    options:
+      zone: zone.home
+      for: "00:01:00"
+conditions:
+  - condition: template
+    value_template: >-
+      {% set home = state_attr('zone.home', 'name') | default('home') %}
+      {% set people = ['person.lea_beele', 'person.lennart_wollatz'] %}
+      {% set ns = namespace(at_home=0) %}
+      {% for p in people %}
+        {% if states(p) == home %}
+          {% set ns.at_home = ns.at_home + 1 %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.at_home == 0 }}
+actions:
+  - action: light.turn_off
+    target:
+      entity_id: all
+    data: {}
+  - if:
+      - condition: template
+        value_template: >-
+          {{ states.media_player
+             | selectattr('state', 'in', ['playing', 'paused', 'on'])
+             | list | count > 0 }}
+    then:
+      - action: media_player.media_stop
+        target:
+          entity_id: >-
+            {{ states.media_player
+               | selectattr('state', 'in', ['playing', 'paused', 'on'])
+               | map(attribute='entity_id')
+               | list }}
+        data: {}
+mode: single

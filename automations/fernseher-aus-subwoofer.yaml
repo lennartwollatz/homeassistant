@@ -1,0 +1,42 @@
+alias: Fernseher aus – Subwoofer Steckdose aus
+description: >-
+  Fernseher aus oder Receiver vollständig aus (alle Zonen): Subwoofer-Steckdose
+  ausschalten.
+variables:
+  receiver_zones:
+    - switch.denon_avr_zone_zone3
+    - switch.denon_avr_zone_balkon
+    - switch.denon_avr_zone_wohnzimmer
+triggers:
+  - trigger: or
+    triggers:
+      - trigger: state
+        id: fernseher_aus
+        entity_id: media_player.wohnzimmer_fernseher
+        to:
+          - "off"
+          - "standby"
+      - trigger: switch.turned_off
+        id: zone_aus
+        target:
+          entity_id:
+            - switch.denon_avr_zone_zone3
+            - switch.denon_avr_zone_wohnzimmer
+            - switch.denon_avr_zone_balkon
+        options:
+          behavior: each
+          for: "00:00:00"
+conditions:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: fernseher_aus
+      - condition: template
+        value_template: >-
+          {{ expand(receiver_zones) | selectattr('state', 'eq', 'on') | list
+             | count == 0 }}
+actions:
+  - action: switch.turn_off
+    target:
+      entity_id: switch.sonoff_100266d3c5_2
+mode: single

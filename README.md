@@ -1,9 +1,27 @@
-# Denon AVR Extended – Home Assistant Integration
+# Home Assistant Custom Integrations
 
-Custom Integration basierend auf dem Denon-Modul aus dem [Smarthome-Projekt](C:\Users\LennartWollatz\Documents\Entwicklung\smarthome). Sie kombiniert:
+Integrationen aus dem [Smarthome-Projekt](C:\Users\LennartWollatz\Documents\Entwicklung\smarthome) und Erweiterungen für Home Assistant.
+
+## Smarthome Kalender (`smarthome_calendar`)
+
+Bindet Termine wie das Smarthome-Modul **Kalender** an die Home-Assistant-App **Kalendar** (Plattform `calendar`).
+
+| Quelle | Beschreibung |
+|--------|----------------|
+| **Smarthome-Backend** | Liest Kalender und Termine über `GET /api/modules/calendar/…` (optional Bearer-Token wie im Frontend). In der Einrichtung wählst du einen konkreten Kalender aus der Liste. |
+| **ICS-URL** | Privater/öffentlicher ICS- oder Webcal-Feed (z. B. Google/iCloud Abo-Link). |
+
+**Installation:** Ordner `custom_components/smarthome_calendar` nach `<HA config>/custom_components/smarthome_calendar` kopieren (siehe [docs/GIT-UND-DEPLOYMENT.md](docs/GIT-UND-DEPLOYMENT.md)), Home Assistant neu starten, Integration **Smarthome Kalender** hinzufügen.
+
+---
+
+## Denon AVR Extended (`denon_avr_extended`)
+
+Custom Integration basierend auf dem Denon-Modul aus dem Smarthome-Projekt. Sie kombiniert:
 
 - **HEOS** (TCP Port `1255`) – optional Status (z. B. Wiedergabestatus-Sensor); Wiedergabe/Lautstärke bitte über die bestehende Denon-/HEOS-Integration in HA
 - **Denon HTTPS-AJAX-API** (Port `10443`) – Zonen, Eingänge, Subwoofer, Lautstärke-Limits
+- **Denon HTTP-Steuerung** (Port `8080`/`80`) – Surround-Modi (`MS…` via `formiPhoneAppDirect.xml`)
 
 ## Installation
 
@@ -23,7 +41,7 @@ Danach:
 | Plattform | Funktion |
 |-----------|----------|
 | `switch` | Zonen ein/aus, Subwoofer aktiv |
-| `select` | Aktiver Eingang (Hauptzone) |
+| `select` | Eingang; Surround Film / Musik / Spiel / Direkt |
 | `number` | Lautstärke-Maximum, Einschalt-Lautstärke, Subwoofer-Pegel |
 | `sensor` | Wiedergabestatus, aktive Quelle, Subwoofer-Pegel (Anzeige) |
 

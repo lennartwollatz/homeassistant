@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 import aiohttp
 
+from .denon_control_http import DenonControlHttpClient
 from .denon_http import (
     DenonHttpClient,
     DenonSource,
@@ -85,6 +86,7 @@ class ReceiverState:
     volume_max: int = 0
     volume_start: int = 0
     heos_pid: int = 0
+    surround_mode: str | None = None
     available: bool = True
 
 
@@ -102,6 +104,7 @@ class DenonAvrApi:
         self.name = name or self.host
         self._pid = int(pid) if pid is not None else 0
         self._http = DenonHttpClient(self.host, session)
+        self._control = DenonControlHttpClient(self.host, session)
         self._heos = HeosClient(self.host)
         self._pid_resolved_at = 0.0
         self._selected_source_index: str | None = None
@@ -190,6 +193,15 @@ class DenonAvrApi:
             _LOGGER.debug("HEOS update failed %s: %s", self.host, err)
             return False
 
+    async def _update_control(self, state: ReceiverState) -> bool:
+        """Surround-Modus per AppCommand.xml (Port 8080/80)."""
+        try:
+            state.surround_mode = await self._control.get_surround_mode_status()
+            return state.surround_mode is not None
+        except (TimeoutError, ConnectionError, RuntimeError, OSError) as err:
+            _LOGGER.debug("Control HTTP update failed %s: %s", self.host, err)
+            return False
+
     async def _update_http(self, state: ReceiverState) -> bool:
         """Zonen, Quellen, Subwoofer per Denon HTTPS."""
         try:
@@ -212,8 +224,12 @@ class DenonAvrApi:
         state = ReceiverState()
         heos_ok = await self._update_heos(state)
         http_ok = await self._update_http(state)
-        state.available = heos_ok or http_ok
+        control_ok = await self._update_control(state)
+        state.available = heos_ok or http_ok or control_ok
         return state
+
+    async def set_sound_mode(self, ms_token: str) -> None:
+        await self._control.set_sound_mode(ms_token)
 
     async def set_volume(self, level: int) -> None:
         pid = await self.require_pid()

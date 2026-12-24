@@ -32,6 +32,7 @@ async def async_setup_entry(
         [
             DenonPlayStateSensor(coordinator),
             DenonActiveSourceSensor(coordinator),
+            DenonSurroundModeSensor(coordinator),
         ]
     )
     level_discovery = DynamicEntityController(hass, coordinator, async_add_entities)
@@ -66,6 +67,20 @@ class DenonPlayStateSensor(DenonSensorBase):
     @property
     def native_value(self) -> str | None:
         return self.coordinator.data.play_state
+
+
+class DenonSurroundModeSensor(DenonSensorBase):
+    """Aktueller Surround-Modus (AppCommand GetSurroundModeStatus)."""
+
+    def __init__(self, coordinator: DenonAvrCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_surround_mode"
+        self._attr_name = "Surround-Modus"
+        self._attr_icon = "mdi:surround-sound"
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.data.surround_mode
 
 
 class DenonActiveSourceSensor(DenonSensorBase):

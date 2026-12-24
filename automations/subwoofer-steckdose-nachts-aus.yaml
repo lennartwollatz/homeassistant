@@ -1,0 +1,14 @@
+alias: Subwoofer Steckdose – ab 23:00 aus
+description: Schaltet die Subwoofer-Steckdose täglich um 23:00 Uhr aus.
+triggers:
+  - trigger: time
+    at: "23:00:00"
+conditions:
+  - condition: state
+    entity_id: switch.sonoff_100266d3c5_2
+    state: "on"
+actions:
+  - action: switch.turn_off
+    target:
+      entity_id: switch.sonoff_100266d3c5_2
+mode: single

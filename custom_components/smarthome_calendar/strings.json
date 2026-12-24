@@ -1,0 +1,44 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Smarthome Kalender",
+        "description": "Termine wie im Smarthome-Kalender-Modul an Home Assistant Kalendar anbinden.",
+        "data": {
+          "source": "Quelle"
+        }
+      },
+      "smarthome": {
+        "title": "Smarthome-Backend",
+        "description": "Verbindung zum zentralen Kalender des Smarthome-Backends ({hint}). Optional: API-Token wie im Frontend (Bearer).",
+        "data": {
+          "base_url": "API-Basis-URL",
+          "api_token": "API-Token (optional)"
+        }
+      },
+      "pick_calendar": {
+        "title": "Kalender wählen",
+        "description": "Welcher Kalender aus dem Smarthome-Repository soll in Home Assistant erscheinen?",
+        "data": {
+          "calendar_id": "Kalender",
+          "name": "Anzeigename in Home Assistant"
+        }
+      },
+      "ical": {
+        "title": "ICS-Kalender-URL",
+        "description": "Öffentliche oder private ICS-/Webcal-URL (z. B. iCloud/Google Abo-Link).",
+        "data": {
+          "ical_url": "ICS-URL",
+          "name": "Anzeigename"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung fehlgeschlagen oder ungültige Antwort.",
+      "no_calendars": "Es wurden keine sichtbaren Kalender vom Backend geliefert."
+    },
+    "abort": {
+      "already_configured": "Dieser Kalender ist bereits eingerichtet."
+    }
+  }
+}

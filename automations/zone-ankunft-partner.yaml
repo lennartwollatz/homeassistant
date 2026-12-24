@@ -1,0 +1,52 @@
+# Referenz-Kopie – in HA einfügen oder als Automation importieren
+alias: Zone-Ankunft Partner benachrichtigen
+description: >-
+  Betritt eine Person eine Zone, erhält die andere eine Push-Nachricht – nicht,
+  wenn die andere bereits dort ist oder beide kurz nacheinander am selben Ort ankommen.
+triggers:
+  - trigger: state
+    entity_id:
+      - person.lea_beele
+      - person.lennart_wollatz
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.to_state.state not in ['not_home', 'unknown', 'unavailable']
+         and trigger.from_state.state != trigger.to_state.state }}
+  # Andere Person ist noch nicht in derselben Zone (bereits vor Ort)
+  - condition: template
+    value_template: >
+      {% set other = 'person.lennart_wollatz' if trigger.entity_id == 'person.lea_beele' else 'person.lea_beele' %}
+      {{ states(other) != trigger.to_state.state }}
+actions:
+  - variables:
+      other_person: >-
+        {% if trigger.entity_id == 'person.lea_beele' %}
+          person.lennart_wollatz
+        {% else %}
+          person.lea_beele
+        {% endif %}
+      arrived_name: "{{ state_attr(trigger.entity_id, 'friendly_name') }}"
+      zone_label: >-
+        {% set zname = trigger.to_state.state %}
+        {% set z = states.zone | selectattr('name', 'eq', zname) | first | default(none) %}
+        {{ z.attributes.friendly_name | default(zname) if z else zname }}
+      notify_entity: >-
+        {% if trigger.entity_id == 'person.lea_beele' %}
+          notify.iphone_von_lennart
+        {% else %}
+          notify.iphone_von_lea
+        {% endif %}
+      msg: "{{ arrived_name }} ist in {{ zone_label }} angekommen"
+  # GPS oft versetzt: kurz warten, dann erneut prüfen (gemeinsame Ankunft)
+  - delay: "00:00:20"
+  - condition: template
+    value_template: "{{ states(other_person) != trigger.to_state.state }}"
+  - action: notify.send_message
+    target:
+      entity_id: "{{ notify_entity }}"
+    data:
+      title: Ankunft
+      message: "{{ msg }}"
+mode: queued
+max: 10

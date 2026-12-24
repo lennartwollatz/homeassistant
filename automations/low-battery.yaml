@@ -1,0 +1,102 @@
+alias: LOW-BATTERY
+description: >-
+  Unter 3 % Batterie: Ansage bei Heimkommen von Lennart zwischen 6–23 Uhr.
+  Außerhalb dieser Zeit wird bis zum nächsten Heimkommen in dem Fenster gewartet.
+  Nennung des betroffenen Geräts per friendly_name des Sensors.
+triggers:
+  - trigger: battery.level_crossed_threshold
+    target:
+      entity_id: sensor.schlafzimmer_bett_lichtschalter_batterie
+    options:
+      behavior: each
+      for: "00:00:00"
+      threshold:
+        type: below
+        value:
+          active_choice: number
+          number: 3
+  - trigger: battery.level_crossed_threshold
+    target:
+      entity_id: sensor.abstellraum_batterie
+    options:
+      behavior: each
+      threshold:
+        type: below
+        value:
+          active_choice: number
+          number: 3
+  - trigger: battery.level_crossed_threshold
+    target:
+      entity_id: sensor.bad_batterie
+    options:
+      behavior: each
+      threshold:
+        type: below
+        value:
+          active_choice: number
+          number: 3
+  - trigger: battery.level_crossed_threshold
+    target:
+      entity_id: sensor.gastebad_batterie
+    options:
+      behavior: each
+      threshold:
+        type: below
+        value:
+          active_choice: number
+          number: 3
+  - trigger: battery.level_crossed_threshold
+    target:
+      entity_id: sensor.wohnzimmer_lichtschalter_sofa_batterie
+    options:
+      behavior: each
+      threshold:
+        type: below
+        value:
+          active_choice: number
+          number: 3
+actions:
+  - repeat:
+      sequence:
+        - wait_for_trigger:
+            - trigger: zone.entered
+              target:
+                entity_id: person.lennart_wollatz
+              options:
+                behavior: each
+                for: "00:01:00"
+                zone: zone.home
+        - choose:
+            - conditions:
+                - condition: template
+                  value_template: >-
+                    {{ states(trigger.entity_id) | float(100) >= 3 }}
+              sequence:
+                - stop: Batterie wieder ausreichend
+            - conditions:
+                - condition: and
+                  conditions:
+                    - condition: time
+                      after: "06:00:00"
+                    - condition: time
+                      before: "23:00:00"
+              sequence:
+                - variables:
+                    device_name: >-
+                      {{ state_attr(trigger.entity_id, 'friendly_name')
+                         | default(trigger.entity_id) }}
+                    message: >-
+                      Das Gerät {{ device_name }} hat einen Batteriestand unter
+                      3 Prozent erreicht. Tausche die Batterie baldmöglichst aus.
+                - action: tts.speak
+                  target:
+                    entity_id: tts.google_en_com
+                  data:
+                    cache: false
+                    media_player_entity_id: media_player.arbeitszimmer
+                    message: "{{ message }}"
+                    language: de
+                - stop: Batterie-Ansage abgespielt
+          default: []
+mode: queued
+max: 10
