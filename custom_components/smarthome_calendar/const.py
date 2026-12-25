@@ -33,9 +33,6 @@ DEFAULT_APPLE_CALDAV_SERVER = "https://caldav.icloud.com"
 SMARTHOME_CALENDARS_PATH = "/modules/calendar/calendars"
 SMARTHOME_EVENTS_PATH = "/modules/calendar/events"
 
-PERSON_FIELD_PREFIX = "persons_"
-
-
 def get_configured_calendars(entry: ConfigEntry) -> list[dict[str, Any]]:
     """Return normalized calendar configs from a config entry."""
     stored = entry.data.get(CONF_CALENDARS)

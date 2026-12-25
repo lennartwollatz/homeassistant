@@ -6,6 +6,7 @@ import email
 import imaplib
 import logging
 import re
+import ssl
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.header import decode_header
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
+
+_IMAP_TIMEOUT = 30
 
 
 class ImapConnectionError(Exception):
@@ -173,14 +176,24 @@ def _fetch_messages_sync(
     return messages
 
 
+def _ssl_context() -> ssl.SSLContext:
+    return ssl.create_default_context()
+
+
 def _imap_client(host: str, port: int, use_ssl: bool) -> imaplib.IMAP4:
     try:
         if use_ssl:
-            return imaplib.IMAP4_SSL(host, port)
-        client = imaplib.IMAP4(host, port)
-        client.starttls()
+            return imaplib.IMAP4_SSL(
+                host,
+                port,
+                timeout=_IMAP_TIMEOUT,
+                ssl_context=_ssl_context(),
+            )
+        client = imaplib.IMAP4(host, port, timeout=_IMAP_TIMEOUT)
+        client.starttls(ssl_context=_ssl_context())
         return client
-    except OSError as err:
+    except (OSError, ssl.SSLError) as err:
+        _LOGGER.warning("IMAP connect failed (%s:%s ssl=%s): %s", host, port, use_ssl, err)
         raise ImapConnectionError("cannot_connect", str(err)) from err
 
 

@@ -9,15 +9,9 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import (
-    EntitySelector,
-    EntitySelectorConfig,
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
-    SelectSelectorMode,
-)
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .caldav_client import AppleCaldavClient
 from .const import (
@@ -30,7 +24,6 @@ from .const import (
     DEFAULT_APPLE_CALDAV_SERVER,
     DEFAULT_NAME,
     DOMAIN,
-    PERSON_FIELD_PREFIX,
     SOURCE_APPLE_CALDAV,
     SOURCE_ICAL,
 )
@@ -48,68 +41,107 @@ except ImportError:  # Home Assistant < 2024.11
     from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 
-def _calendar_options(
+def _calendar_multi_select(
     calendars: list[dict[str, Any]],
-) -> list[SelectOptionDict]:
-    options = sorted(
-        calendars,
-        key=lambda c: str(c.get("name") or c.get("id", "")).lower(),
-    )
-    return [
-        SelectOptionDict(
-            value=str(cal["id"]),
-            label=str(cal.get("name") or cal["id"]),
-        )
-        for cal in options
-        if cal.get("id")
-    ]
-
-
-def _build_assign_persons_schema(
-    selected: list[dict[str, Any]],
-    defaults: dict[str, list[str]] | None = None,
-) -> vol.Schema:
-    defaults = defaults or {}
-    fields: dict[Any, Any] = {}
-    for index, calendar in enumerate(selected):
-        field_key = f"{PERSON_FIELD_PREFIX}{index}"
-        calendar_id = str(calendar["id"])
-        fields[vol.Optional(field_key, default=defaults.get(calendar_id, []))] = (
-            PERSON_SELECTOR
-        )
-    return vol.Schema(fields)
-
-
-def _person_field_descriptions(
-    selected: list[dict[str, Any]],
 ) -> dict[str, str]:
     return {
-        f"{PERSON_FIELD_PREFIX}{index}": str(
-            calendar.get("name") or calendar.get("id", "")
-        )
-        for index, calendar in enumerate(selected)
+        str(cal["id"]): str(cal.get("name") or cal["id"])
+        for cal in calendars
+        if cal.get("id")
     }
 
 
-def _calendars_from_assign_step(
-    selected: list[dict[str, Any]], user_input: dict[str, Any]
+def _normalize_chosen_ids(
+    chosen: list[str], valid_ids: set[str] | None = None
+) -> list[str]:
+    items = [str(item).strip() for item in chosen if str(item).strip()]
+    if not valid_ids:
+        return items
+    return [item for item in items if item in valid_ids]
+
+
+def _match_selected_calendars(
+    all_calendars: list[dict[str, Any]], chosen: list[str]
 ) -> list[dict[str, Any]]:
-    configured: list[dict[str, Any]] = []
-    for index, calendar in enumerate(selected):
-        field_key = f"{PERSON_FIELD_PREFIX}{index}"
-        persons = user_input.get(field_key) or []
-        configured.append(
-            {
-                "id": str(calendar["id"]),
-                "name": str(calendar.get("name") or calendar["id"]),
-                CONF_PERSONS: list(persons),
-            }
-        )
-    return configured
+    by_id = {str(cal["id"]): cal for cal in all_calendars if cal.get("id")}
+    selected: list[dict[str, Any]] = []
+    for item in _normalize_chosen_ids(chosen, set(by_id.keys())):
+        cal = by_id.get(item)
+        if cal is not None:
+            selected.append(cal)
+    return selected
+
+
+def _calendars_without_persons(
+    selected: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": str(cal["id"]),
+            "name": str(cal.get("name") or cal["id"]),
+            CONF_PERSONS: [],
+        }
+        for cal in selected
+    ]
+
+
+class _PersonWizardMixin:
+    _selected_calendars: list[dict[str, Any]]
+    _configured_calendars: list[dict[str, Any]]
+    _person_step_index: int
+    _person_defaults: dict[str, list[str]]
+
+    def _person_wizard_reset(self, defaults: dict[str, list[str]] | None = None) -> None:
+        self._configured_calendars = []
+        self._person_step_index = 0
+        self._person_defaults = defaults or {}
+
+    async def _async_person_wizard_step(
+        self,
+        user_input: dict[str, Any] | None,
+        *,
+        on_finished: Any,
+    ) -> ConfigFlowResult:
+        total = len(self._selected_calendars)
+        if total == 0:
+            return await on_finished([])
+
+        if user_input is not None:
+            cal = self._selected_calendars[self._person_step_index]
+            self._configured_calendars.append(
+                {
+                    "id": str(cal["id"]),
+                    "name": str(cal.get("name") or cal["id"]),
+                    CONF_PERSONS: list(user_input.get(CONF_PERSONS) or []),
+                }
+            )
+            self._person_step_index += 1
+
+        if self._person_step_index >= total:
+            return await on_finished(self._configured_calendars)
+
+        cal = self._selected_calendars[self._person_step_index]
+        cal_id = str(cal["id"])
+        schema = vol.Schema({vol.Optional(CONF_PERSONS): PERSON_SELECTOR})
+        form_kwargs: dict[str, Any] = {
+            "step_id": "assign_persons",
+            "data_schema": schema,
+            "description_placeholders": {
+                "calendar": str(cal.get("name") or cal_id),
+                "index": str(self._person_step_index + 1),
+                "count": str(total),
+            },
+        }
+        defaults = list(self._person_defaults.get(cal_id, []))
+        if defaults:
+            form_kwargs["suggested_values"] = {CONF_PERSONS: defaults}
+        return self.async_show_form(**form_kwargs)
 
 
 @config_entries.HANDLERS.register(DOMAIN)
-class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class SmarthomeCalendarConfigFlow(
+    config_entries.ConfigFlow, _PersonWizardMixin, domain=DOMAIN
+):
     """Handle a config flow for Smarthome Calendar."""
 
     VERSION = 2
@@ -117,6 +149,9 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._calendars: list[dict[str, Any]] = []
         self._selected_calendars: list[dict[str, Any]] = []
+        self._configured_calendars: list[dict[str, Any]] = []
+        self._person_step_index = 0
+        self._person_defaults: dict[str, list[str]] = {}
         self._apple_username: str = ""
         self._apple_password: str = ""
         self._apple_server: str = DEFAULT_APPLE_CALDAV_SERVER
@@ -143,28 +178,26 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        calendar_selector = SelectSelector(
-            SelectSelectorConfig(
-                options=_calendar_options(self._calendars),
-                mode=SelectSelectorMode.DROPDOWN,
-                multiple=True,
-            )
+        options = _calendar_multi_select(self._calendars)
+        schema = vol.Schema(
+            {vol.Required(CONF_CALENDAR_IDS): cv.multi_select(options)}
         )
-        schema = vol.Schema({vol.Required(CONF_CALENDAR_IDS): calendar_selector})
 
         if user_input is not None:
-            chosen_ids = user_input.get(CONF_CALENDAR_IDS) or []
-            if not isinstance(chosen_ids, list):
-                chosen_ids = [chosen_ids]
-            self._selected_calendars = [
-                cal
-                for cal in self._calendars
-                if str(cal.get("id")) in chosen_ids
-            ]
-            if not self._selected_calendars:
-                errors["base"] = "no_calendars"
-            else:
+            try:
+                chosen = user_input.get(CONF_CALENDAR_IDS) or []
+                if not isinstance(chosen, list):
+                    chosen = [chosen]
+                self._selected_calendars = _match_selected_calendars(
+                    self._calendars, chosen
+                )
+                if not self._selected_calendars:
+                    errors["base"] = "no_calendars"
+                self._person_wizard_reset()
                 return await self.async_step_assign_persons()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Kalenderauswahl fehlgeschlagen")
+                errors["base"] = "unknown"
 
         return self.async_show_form(
             step_id="pick_calendars",
@@ -175,32 +208,32 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_assign_persons(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        schema = _build_assign_persons_schema(self._selected_calendars)
-
-        if user_input is not None:
-            calendars = _calendars_from_assign_step(self._selected_calendars, user_input)
-            unique = self._apple_username.lower()
-            await self.async_set_unique_id(unique)
-            self._abort_if_unique_id_configured()
-
-            return self.async_create_entry(
-                title=f"iCloud ({self._apple_username})",
-                data={
-                    CONF_SOURCE: SOURCE_APPLE_CALDAV,
-                    CONF_USERNAME: self._apple_username,
-                    CONF_PASSWORD: self._apple_password,
-                    CONF_SERVER: self._apple_server,
-                    CONF_CALENDARS: calendars,
-                },
+        try:
+            return await self._async_person_wizard_step(
+                user_input, on_finished=self._async_finish_apple_config
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Personen-Zuordnung fehlgeschlagen")
+            return await self._async_finish_apple_config(
+                _calendars_without_persons(self._selected_calendars)
             )
 
-        return self.async_show_form(
-            step_id="assign_persons",
-            data_schema=schema,
-            description_placeholders={
-                "count": str(len(self._selected_calendars)),
+    async def _async_finish_apple_config(
+        self, calendars: list[dict[str, Any]]
+    ) -> ConfigFlowResult:
+        unique = self._apple_username.lower()
+        await self.async_set_unique_id(unique)
+        self._abort_if_unique_id_configured()
+
+        return self.async_create_entry(
+            title=f"iCloud ({self._apple_username})",
+            data={
+                CONF_SOURCE: SOURCE_APPLE_CALDAV,
+                CONF_USERNAME: self._apple_username,
+                CONF_PASSWORD: self._apple_password,
+                CONF_SERVER: self._apple_server,
+                CONF_CALENDARS: calendars,
             },
-            data_description=_person_field_descriptions(self._selected_calendars),
         )
 
     async def async_step_apple(
@@ -251,7 +284,7 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(CONF_ICAL_URL): str,
                 vol.Optional("display_name", default=DEFAULT_NAME): str,
-                vol.Optional("ical_persons", default=[]): PERSON_SELECTOR,
+                vol.Optional(CONF_PERSONS): PERSON_SELECTOR,
             }
         )
 
@@ -266,7 +299,7 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(unique)
                 self._abort_if_unique_id_configured()
                 name = user_input.get("display_name") or DEFAULT_NAME
-                persons = user_input.get("ical_persons") or []
+                persons = user_input.get(CONF_PERSONS) or []
                 return self.async_create_entry(
                     title=name,
                     data={
@@ -289,13 +322,18 @@ class SmarthomeCalendarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class SmarthomeCalendarOptionsFlowHandler(config_entries.OptionsFlow):
+class SmarthomeCalendarOptionsFlowHandler(
+    config_entries.OptionsFlow, _PersonWizardMixin
+):
     """Options to change calendars and person assignments."""
 
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         self._config_entry = config_entry
         self._calendars: list[dict[str, Any]] = []
         self._selected_calendars: list[dict[str, Any]] = []
+        self._configured_calendars: list[dict[str, Any]] = []
+        self._person_step_index = 0
+        self._person_defaults: dict[str, list[str]] = {}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -316,85 +354,65 @@ class SmarthomeCalendarOptionsFlowHandler(config_entries.OptionsFlow):
             return self.async_abort(reason="invalid_auth")
 
         self._calendars = await client.async_list_calendars()
-        if user_input is not None:
-            return await self.async_step_pick_calendars(user_input)
+        options = _calendar_multi_select(self._calendars)
+        errors: dict[str, str] = {}
 
-        current_ids = {
+        if user_input is not None:
+            try:
+                chosen = user_input.get(CONF_CALENDAR_IDS) or []
+                if not isinstance(chosen, list):
+                    chosen = [chosen]
+                self._selected_calendars = _match_selected_calendars(
+                    self._calendars, chosen
+                )
+                if not self._selected_calendars:
+                    errors["base"] = "no_calendars"
+                else:
+                    existing_persons = {
+                        str(item["id"]): list(item.get(CONF_PERSONS) or [])
+                        for item in entry.data.get(CONF_CALENDARS, [])
+                        if isinstance(item, dict) and item.get("id")
+                    }
+                    self._person_wizard_reset(existing_persons)
+                    return await self.async_step_assign_persons()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Kalender-Optionen fehlgeschlagen")
+                errors["base"] = "unknown"
+
+        current_ids = [
             str(item["id"])
             for item in entry.data.get(CONF_CALENDARS, [])
-            if isinstance(item, dict)
-        }
-        calendar_selector = SelectSelector(
-            SelectSelectorConfig(
-                options=_calendar_options(self._calendars),
-                mode=SelectSelectorMode.DROPDOWN,
-                multiple=True,
-            )
-        )
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_CALENDAR_IDS, default=list(current_ids)
-                ): calendar_selector,
-            }
-        )
-        return self.async_show_form(step_id="init", data_schema=schema)
-
-    async def async_step_pick_calendars(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        if user_input is None:
-            return await self.async_step_init()
-
-        chosen_ids = user_input.get(CONF_CALENDAR_IDS) or []
-        if not isinstance(chosen_ids, list):
-            chosen_ids = [chosen_ids]
-        self._selected_calendars = [
-            cal for cal in self._calendars if str(cal.get("id")) in chosen_ids
-        ]
-        if not self._selected_calendars:
-            return await self.async_step_init()
-
-        existing_persons = {
-            str(item["id"]): list(item.get(CONF_PERSONS) or [])
-            for item in self._config_entry.data.get(CONF_CALENDARS, [])
             if isinstance(item, dict) and item.get("id")
-        }
-        return await self.async_step_assign_persons(
-            defaults_map=existing_persons
+        ]
+        current_ids = [cid for cid in current_ids if cid in options]
+
+        schema = vol.Schema(
+            {vol.Required(CONF_CALENDAR_IDS): cv.multi_select(options)}
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            errors=errors,
+            suggested_values={CONF_CALENDAR_IDS: current_ids},
         )
 
     async def async_step_assign_persons(
-        self,
-        user_input: dict[str, Any] | None = None,
-        *,
-        defaults_map: dict[str, list[str]] | None = None,
+        self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        defaults_by_index: dict[str, list[str]] = {}
-        if defaults_map:
-            for index, calendar in enumerate(self._selected_calendars):
-                defaults_by_index[str(calendar["id"])] = defaults_map.get(
-                    str(calendar["id"]), []
-                )
-        schema = _build_assign_persons_schema(
-            self._selected_calendars,
-            defaults=defaults_by_index if defaults_map else None,
-        )
-
-        if user_input is not None:
-            calendars = _calendars_from_assign_step(self._selected_calendars, user_input)
-            new_data = {**self._config_entry.data, CONF_CALENDARS: calendars}
-            self.hass.config_entries.async_update_entry(
-                self._config_entry, data=new_data
+        try:
+            return await self._async_person_wizard_step(
+                user_input, on_finished=self._async_finish_options
             )
-            await self.hass.config_entries.async_reload(self._config_entry.entry_id)
-            return self.async_create_entry(title="", data={})
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Personen-Optionen fehlgeschlagen")
+            return await self._async_finish_options(
+                _calendars_without_persons(self._selected_calendars)
+            )
 
-        return self.async_show_form(
-            step_id="assign_persons",
-            data_schema=schema,
-            description_placeholders={
-                "count": str(len(self._selected_calendars)),
-            },
-            data_description=_person_field_descriptions(self._selected_calendars),
-        )
+    async def _async_finish_options(
+        self, calendars: list[dict[str, Any]]
+    ) -> ConfigFlowResult:
+        new_data = {**self._config_entry.data, CONF_CALENDARS: calendars}
+        self.hass.config_entries.async_update_entry(self._config_entry, data=new_data)
+        await self.hass.config_entries.async_reload(self._config_entry.entry_id)
+        return self.async_create_entry(title="", data={})

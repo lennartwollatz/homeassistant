@@ -159,10 +159,15 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._folder_names = []
                         return await self.async_step_folders()
 
+        suggested: dict[str, Any] | None = None
+        if user_input is not None and errors:
+            suggested = dict(user_input)
+
         return self.async_show_form(
             step_id="user",
             data_schema=schema,
             errors=errors,
+            suggested_values=suggested,
         )
 
     async def async_step_folders(

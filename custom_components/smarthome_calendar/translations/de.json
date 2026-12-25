@@ -13,10 +13,10 @@
         }
       },
       "assign_persons": {
-        "title": "Personen zuordnen",
-        "description": "Optional Personen pro Kalender zuordnen ({count} ausgewählt). Gespeichert als Attribut `persons` an jeder calendar-Entität.",
+        "title": "Personen zuordnen ({index}/{count})",
+        "description": "Kalender: **{calendar}**. Personen optional wählen (leer lassen = keiner).",
         "data": {
-          "persons_0": "Personen"
+          "persons": "Personen"
         }
       },
       "ical": {
@@ -25,7 +25,7 @@
         "data": {
           "ical_url": "ICS-URL",
           "display_name": "Anzeigename",
-          "ical_persons": "Personen (optional)"
+          "persons": "Personen (optional)"
         }
       },
       "apple": {
@@ -41,7 +41,8 @@
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen oder ungültige Antwort.",
       "invalid_auth": "Anmeldung fehlgeschlagen – Apple-ID und app-spezifisches Passwort prüfen.",
-      "no_calendars": "Mindestens einen Kalender auswählen."
+      "no_calendars": "Mindestens einen Kalender auswählen.",
+      "unknown": "Unbekannter Fehler – Details im Home-Assistant-Log (smarthome_calendar)."
     },
     "abort": {
       "already_configured": "Dieses iCloud-Konto ist bereits eingerichtet."
@@ -57,10 +58,10 @@
         }
       },
       "assign_persons": {
-        "title": "Personen zuordnen",
-        "description": "Personen pro Kalender ({count} ausgewählt).",
+        "title": "Personen zuordnen ({index}/{count})",
+        "description": "Kalender: **{calendar}**.",
         "data": {
-          "persons_0": "Personen"
+          "persons": "Personen"
         }
       }
     },

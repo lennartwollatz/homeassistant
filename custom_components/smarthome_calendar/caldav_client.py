@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def _is_event_calendar(name: str, url: str) -> bool:
+    """Skip iCloud Reminders/VTODO collections – they break VEVENT reads."""
+    combined = f"{name} {url}".lower()
+    return "reminder" in combined or "/calendars/reminders" in combined
+
+
 class AppleCaldavClient:
     """Read-only CalDAV access for a single calendar."""
 
@@ -59,7 +65,8 @@ class AppleCaldavClient:
         for calendar in principal.calendars():
             url = str(calendar.url)
             name = str(calendar.name or url).strip() or url
-            items.append({"id": url, "name": name})
+            if _is_event_calendar(name, url):
+                items.append({"id": url, "name": name})
         return sorted(items, key=lambda item: item["name"].lower())
 
     def _calendar_for_url(self, url: str) -> Any:

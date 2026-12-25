@@ -76,6 +76,22 @@ sudo -u homeassistant bash -c 'cd /home/homeassistant/.homeassistant/git/homeass
 sudo systemctl restart homeassistant
 ```
 
+**Prüfen, ob HA die aktuelle Integration lädt** (Fehlertext und Version):
+
+```bash
+readlink -f /home/homeassistant/.homeassistant/custom_components/flight_inbox
+grep "SSL prüfen" /home/homeassistant/.homeassistant/git/homeassistant/custom_components/flight_inbox/translations/de.json
+```
+
+Wenn der `grep` nichts findet oder der Symlink nicht auf `.../git/homeassistant/...` zeigt, läuft noch eine **alte Kopie** (dann erneut `ha-deploy-symlinks.sh` oder Symlink setzen).
+
+**IMAP ohne Home Assistant testen** (App-Passwort, WEB.DE):
+
+```bash
+cd /home/homeassistant/.homeassistant/git/homeassistant
+python3 scripts/test-imap-login.py imap.web.de deine@web.de
+```
+
 Nach `manifest.json`-Änderungen oder neuen Dateien ist der **Neustart** nötig. Kleine Python-Änderungen reichen manchmal mit **Integration neu laden** (Entwicklerwerkzeuge), symlinkte Ordner lesen HA aber direkt aus dem Repo.
 
 ---
