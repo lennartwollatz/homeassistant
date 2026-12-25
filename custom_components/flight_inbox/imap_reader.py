@@ -250,30 +250,26 @@ def _login_and_list_folders_sync(
             pass
 
 
-def _validate_login_sync(
+def _login_only_sync(
     *,
     host: str,
     port: int,
     use_ssl: bool,
     username: str,
     password: str,
-) -> bool:
+) -> None:
+    """Connect and authenticate only (no folder listing)."""
+    client = _imap_client(host, port, use_ssl)
     try:
-        _login_and_list_folders_sync(
-            host=host,
-            port=port,
-            use_ssl=use_ssl,
-            username=username,
-            password=password,
-        )
-        return True
-    except ImapConnectionError as err:
-        if err.code == "invalid_auth":
-            return False
-        raise
+        _imap_login(client, username, password)
+    finally:
+        try:
+            client.logout()
+        except imaplib.IMAP4.error:
+            pass
 
 
-async def async_validate_imap_login(
+async def async_test_imap_login(
     hass: HomeAssistant,
     *,
     host: str,
@@ -281,16 +277,22 @@ async def async_validate_imap_login(
     use_ssl: bool,
     username: str,
     password: str,
-) -> bool:
-    """Test IMAP login only."""
-    return await hass.async_add_executor_job(
-        _validate_login_sync,
-        host=host,
-        port=port,
-        use_ssl=use_ssl,
-        username=username,
-        password=password,
-    )
+) -> None:
+    """Validate credentials; raises ImapConnectionError on failure."""
+    try:
+        await hass.async_add_executor_job(
+            _login_only_sync,
+            host=host,
+            port=port,
+            use_ssl=use_ssl,
+            username=username,
+            password=password,
+        )
+    except ImapConnectionError:
+        raise
+    except Exception as err:
+        _LOGGER.exception("Unexpected IMAP login error")
+        raise ImapConnectionError("cannot_connect", str(err)) from err
 
 
 async def async_list_imap_folders(
@@ -302,27 +304,7 @@ async def async_list_imap_folders(
     username: str,
     password: str,
 ) -> list[str]:
-    """Return selectable IMAP mailbox names."""
-    return await hass.async_add_executor_job(
-        _login_and_list_folders_sync,
-        host=host,
-        port=port,
-        use_ssl=use_ssl,
-        username=username,
-        password=password,
-    )
-
-
-async def async_connect_and_list_folders(
-    hass: HomeAssistant,
-    *,
-    host: str,
-    port: int,
-    use_ssl: bool,
-    username: str,
-    password: str,
-) -> list[str]:
-    """Login and list folders; raises ImapConnectionError."""
+    """Log in and return selectable IMAP mailbox names."""
     try:
         return await hass.async_add_executor_job(
             _login_and_list_folders_sync,
@@ -335,8 +317,8 @@ async def async_connect_and_list_folders(
     except ImapConnectionError:
         raise
     except Exception as err:
-        _LOGGER.exception("Unexpected IMAP error")
-        raise ImapConnectionError("cannot_connect", str(err)) from err
+        _LOGGER.exception("Unexpected IMAP folder list error")
+        raise ImapConnectionError("cannot_connect_folders", str(err)) from err
 
 
 async def async_validate_imap(

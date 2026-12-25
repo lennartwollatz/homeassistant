@@ -14,7 +14,7 @@
       },
       "folders": {
         "title": "Postfachordner",
-        "description": "Wähle einen oder mehrere Ordner, die nach Flug-E-Mails durchsucht werden.",
+        "description": "Nach der Anmeldung wurden die Ordner vom IMAP-Server geladen. Wähle einen oder mehrere Ordner für den Flug-Mail-Scan.",
         "data": {
           "mail_folders": "Ordner"
         }
@@ -40,7 +40,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen – Host, Port oder Ordner prüfen.",
+      "cannot_connect": "Verbindung zum IMAP-Server fehlgeschlagen – Host, Port und SSL prüfen.",
+      "cannot_connect_folders": "Anmeldung war erfolgreich, aber die Ordnerliste konnte nicht geladen werden.",
       "invalid_auth": "Anmeldung fehlgeschlagen – bei WEB.DE/GMX: IMAP eingeschaltet? Vollständige E-Mail als Benutzer? App-Passwort (neu erstellt) statt Login-Passwort?",
       "invalid_api_key": "RapidAPI-Key ungültig oder AeroDataBox nicht abonniert.",
       "no_folders": "Keine Postfachordner vom Server gemeldet.",
