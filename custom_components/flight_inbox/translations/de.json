@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Flight Inbox",
-        "description": "IMAP-Zugang zum Postfach, aus dem Flugbestätigungen gelesen werden.",
+        "description": "IMAP-Zugang zum Postfach. **WEB.DE / GMX:** Server `imap.web.de`, Port **993**, SSL an. In den E-Mail-Einstellungen muss **POP3/IMAP-Zugriff** aktiv sein. Als Passwort nur ein **App-Passwort** (nicht dein Login-Passwort) – bei Problemen altes App-Passwort löschen und neu erstellen.",
         "data": {
           "imap_host": "IMAP-Server",
           "imap_port": "Port",
@@ -41,7 +41,7 @@
     },
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen – Host, Port oder Ordner prüfen.",
-      "invalid_auth": "Anmeldung fehlgeschlagen – Benutzer oder Passwort prüfen.",
+      "invalid_auth": "Anmeldung fehlgeschlagen – bei WEB.DE/GMX: IMAP eingeschaltet? Vollständige E-Mail als Benutzer? App-Passwort (neu erstellt) statt Login-Passwort?",
       "invalid_api_key": "RapidAPI-Key ungültig oder AeroDataBox nicht abonniert.",
       "no_folders": "Keine Postfachordner vom Server gemeldet.",
       "no_folders_selected": "Bitte mindestens einen Ordner auswählen."

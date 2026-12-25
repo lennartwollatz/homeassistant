@@ -47,9 +47,25 @@ from .const import (
     DOMAIN,
 )
 from .flight_status import AeroDataBoxClient
-from .imap_reader import async_list_imap_folders, async_validate_imap_login
+from .imap_reader import ImapConnectionError, async_connect_and_list_folders
 
 _LOGGER = logging.getLogger(__name__)
+
+_IMAP_ERROR_CODES = frozenset(
+    {"invalid_auth", "cannot_connect", "no_folders", "no_folders_selected"}
+)
+
+
+def _coerce_port(value: object) -> int:
+    if isinstance(value, bool):
+        raise TypeError("port")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    raise TypeError(f"invalid port: {value!r}")
 
 try:
     from homeassistant.config_entries import ConfigFlowResult
@@ -85,35 +101,20 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
         if user_input is not None:
-            host = user_input[CONF_IMAP_HOST].strip()
-            port = int(user_input[CONF_IMAP_PORT])
-            use_ssl = bool(user_input[CONF_IMAP_SSL])
-            username = user_input[CONF_IMAP_USERNAME].strip()
-            password = user_input[CONF_IMAP_PASSWORD]
-
-            if not host or not username or not password:
-                errors["base"] = "invalid_auth"
+            try:
+                host = str(user_input[CONF_IMAP_HOST]).strip()
+                port = _coerce_port(user_input[CONF_IMAP_PORT])
+                use_ssl = bool(user_input[CONF_IMAP_SSL])
+                username = str(user_input[CONF_IMAP_USERNAME]).strip()
+                password = str(user_input[CONF_IMAP_PASSWORD])
+            except (TypeError, ValueError):
+                errors["base"] = "cannot_connect"
             else:
-                ok = await async_validate_imap_login(
-                    self.hass,
-                    host=host,
-                    port=port,
-                    use_ssl=use_ssl,
-                    username=username,
-                    password=password,
-                )
-                if not ok:
-                    errors["base"] = "cannot_connect"
+                if not host or not username or not password:
+                    errors["base"] = "invalid_auth"
                 else:
-                    self._imap = {
-                        CONF_IMAP_HOST: host,
-                        CONF_IMAP_PORT: port,
-                        CONF_IMAP_SSL: use_ssl,
-                        CONF_IMAP_USERNAME: username,
-                        CONF_IMAP_PASSWORD: password,
-                    }
                     try:
-                        self._folder_names = await async_list_imap_folders(
+                        self._folder_names = await async_connect_and_list_folders(
                             self.hass,
                             host=host,
                             port=port,
@@ -121,14 +122,25 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             username=username,
                             password=password,
                         )
-                    except OSError:
-                        _LOGGER.exception("IMAP folder list failed")
+                    except ImapConnectionError as err:
+                        code = (
+                            err.code
+                            if err.code in _IMAP_ERROR_CODES
+                            else "cannot_connect"
+                        )
+                        errors["base"] = code
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.exception("IMAP setup failed")
                         errors["base"] = "cannot_connect"
                     else:
-                        if not self._folder_names:
-                            errors["base"] = "no_folders"
-                        else:
-                            return await self.async_step_folders()
+                        self._imap = {
+                            CONF_IMAP_HOST: host,
+                            CONF_IMAP_PORT: port,
+                            CONF_IMAP_SSL: use_ssl,
+                            CONF_IMAP_USERNAME: username,
+                            CONF_IMAP_PASSWORD: password,
+                        }
+                        return await self.async_step_folders()
 
         return self.async_show_form(
             step_id="user",
@@ -150,10 +162,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
         schema = vol.Schema(
             {
-                vol.Required(
-                    CONF_MAIL_FOLDERS,
-                    default=default_folders,
-                ): SelectSelector(
+                vol.Required(CONF_MAIL_FOLDERS): SelectSelector(
                     SelectSelectorConfig(
                         options=options,
                         mode=SelectSelectorMode.DROPDOWN,
@@ -175,6 +184,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="folders",
             data_schema=schema,
             errors=errors,
+            suggested_values={CONF_MAIL_FOLDERS: default_folders},
         )
 
     async def async_step_api(

@@ -18,6 +18,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+class ImapConnectionError(Exception):
+    """IMAP failure with a config-flow error code."""
+
+    def __init__(self, code: str, message: str = "") -> None:
+        super().__init__(message or code)
+        self.code = code
+
+
 @dataclass(slots=True)
 class MailMessage:
     """Fetched email for parsing."""
@@ -111,7 +119,7 @@ def _fetch_messages_sync(
     client = _imap_client(host, port, use_ssl)
 
     try:
-        client.login(username, password)
+        _imap_login(client, username, password)
         status, _ = client.select(folder, readonly=True)
         if status != "OK":
             raise OSError(f"IMAP Ordner '{folder}' nicht verfügbar")
@@ -166,11 +174,14 @@ def _fetch_messages_sync(
 
 
 def _imap_client(host: str, port: int, use_ssl: bool) -> imaplib.IMAP4:
-    if use_ssl:
-        return imaplib.IMAP4_SSL(host, port)
-    client = imaplib.IMAP4(host, port)
-    client.starttls()
-    return client
+    try:
+        if use_ssl:
+            return imaplib.IMAP4_SSL(host, port)
+        client = imaplib.IMAP4(host, port)
+        client.starttls()
+        return client
+    except OSError as err:
+        raise ImapConnectionError("cannot_connect", str(err)) from err
 
 
 _MAILBOX_LINE_RE = re.compile(r' "([^"]+)"\s*$')
@@ -194,7 +205,29 @@ def _parse_mailbox_list_line(line: bytes | None) -> str | None:
     return None
 
 
-def _list_folders_sync(
+def _imap_login(client: imaplib.IMAP4, username: str, password: str) -> None:
+    try:
+        client.login(username, password)
+    except imaplib.IMAP4.error as err:
+        _LOGGER.debug("IMAP login failed: %s", err)
+        raise ImapConnectionError("invalid_auth", str(err)) from err
+
+
+def _list_folders_on_client(client: imaplib.IMAP4) -> list[str]:
+    status, mailbox_lines = client.list()
+    if status != "OK" or not mailbox_lines:
+        return []
+    names: list[str] = []
+    for line in mailbox_lines:
+        if not isinstance(line, (bytes, bytearray)):
+            continue
+        name = _parse_mailbox_list_line(line)
+        if name and name not in names:
+            names.append(name)
+    return sorted(names, key=lambda x: (x.upper() != "INBOX", x.lower()))
+
+
+def _login_and_list_folders_sync(
     *,
     host: str,
     port: int,
@@ -202,20 +235,14 @@ def _list_folders_sync(
     username: str,
     password: str,
 ) -> list[str]:
+    """Connect, log in once, return mailbox names."""
     client = _imap_client(host, port, use_ssl)
     try:
-        client.login(username, password)
-        status, mailbox_lines = client.list()
-        if status != "OK" or not mailbox_lines:
-            return []
-        names: list[str] = []
-        for line in mailbox_lines:
-            if not isinstance(line, (bytes, bytearray)):
-                continue
-            name = _parse_mailbox_list_line(line)
-            if name and name not in names:
-                names.append(name)
-        return sorted(names, key=lambda x: (x.upper() != "INBOX", x.lower()))
+        _imap_login(client, username, password)
+        folders = _list_folders_on_client(client)
+        if not folders:
+            raise ImapConnectionError("no_folders")
+        return folders
     finally:
         try:
             client.logout()
@@ -231,17 +258,19 @@ def _validate_login_sync(
     username: str,
     password: str,
 ) -> bool:
-    client = _imap_client(host, port, use_ssl)
     try:
-        client.login(username, password)
+        _login_and_list_folders_sync(
+            host=host,
+            port=port,
+            use_ssl=use_ssl,
+            username=username,
+            password=password,
+        )
         return True
-    except imaplib.IMAP4.error:
-        return False
-    finally:
-        try:
-            client.logout()
-        except imaplib.IMAP4.error:
-            pass
+    except ImapConnectionError as err:
+        if err.code == "invalid_auth":
+            return False
+        raise
 
 
 async def async_validate_imap_login(
@@ -275,13 +304,39 @@ async def async_list_imap_folders(
 ) -> list[str]:
     """Return selectable IMAP mailbox names."""
     return await hass.async_add_executor_job(
-        _list_folders_sync,
+        _login_and_list_folders_sync,
         host=host,
         port=port,
         use_ssl=use_ssl,
         username=username,
         password=password,
     )
+
+
+async def async_connect_and_list_folders(
+    hass: HomeAssistant,
+    *,
+    host: str,
+    port: int,
+    use_ssl: bool,
+    username: str,
+    password: str,
+) -> list[str]:
+    """Login and list folders; raises ImapConnectionError."""
+    try:
+        return await hass.async_add_executor_job(
+            _login_and_list_folders_sync,
+            host=host,
+            port=port,
+            use_ssl=use_ssl,
+            username=username,
+            password=password,
+        )
+    except ImapConnectionError:
+        raise
+    except Exception as err:
+        _LOGGER.exception("Unexpected IMAP error")
+        raise ImapConnectionError("cannot_connect", str(err)) from err
 
 
 async def async_validate_imap(
