@@ -7,7 +7,7 @@
       },
       "pick_calendars": {
         "title": "Kalender wählen",
-        "description": "Ein oder mehrere iCloud-Kalender für Home Assistant Kalendar auswählen.",
+        "description": "Mehrfachauswahl mit Tags — standardmäßig sind alle Kalender vorausgewählt. Mit „+ Hinzufügen“ weitere wählen.",
         "data": {
           "calendar_ids": "Kalender"
         }

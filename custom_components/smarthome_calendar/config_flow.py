@@ -9,9 +9,15 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .caldav_client import AppleCaldavClient
 from .const import (
@@ -41,34 +47,54 @@ except ImportError:  # Home Assistant < 2024.11
     from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 
-def _calendar_multi_select(
+def _calendar_select_options(
     calendars: list[dict[str, Any]],
-) -> dict[str, str]:
-    return {
-        str(cal["id"]): str(cal.get("name") or cal["id"])
-        for cal in calendars
+) -> list[SelectOptionDict]:
+    options = sorted(
+        calendars,
+        key=lambda c: str(c.get("name") or c.get("id", "")).lower(),
+    )
+    return [
+        SelectOptionDict(
+            value=str(cal["id"]),
+            label=str(cal.get("name") or cal["id"]),
+        )
+        for cal in options
         if cal.get("id")
-    }
+    ]
 
 
-def _normalize_chosen_ids(
-    chosen: list[str], valid_ids: set[str] | None = None
-) -> list[str]:
-    items = [str(item).strip() for item in chosen if str(item).strip()]
-    if not valid_ids:
-        return items
-    return [item for item in items if item in valid_ids]
+def _all_calendar_ids(calendars: list[dict[str, Any]]) -> list[str]:
+    return [str(cal["id"]) for cal in calendars if cal.get("id")]
+
+
+def _chosen_as_list(chosen: Any) -> list[str]:
+    if chosen is None:
+        return []
+    if isinstance(chosen, list):
+        return [str(item).strip() for item in chosen if str(item).strip()]
+    return [str(chosen).strip()] if str(chosen).strip() else []
 
 
 def _match_selected_calendars(
     all_calendars: list[dict[str, Any]], chosen: list[str]
 ) -> list[dict[str, Any]]:
+    """Match by CalDAV-URL; falls die UI Anzeigenamen liefert, auch darüber."""
     by_id = {str(cal["id"]): cal for cal in all_calendars if cal.get("id")}
+    by_name = {
+        str(cal.get("name", "")): cal for cal in all_calendars if cal.get("name")
+    }
     selected: list[dict[str, Any]] = []
-    for item in _normalize_chosen_ids(chosen, set(by_id.keys())):
-        cal = by_id.get(item)
-        if cal is not None:
-            selected.append(cal)
+    seen: set[str] = set()
+    for item in _chosen_as_list(chosen):
+        cal = by_id.get(item) or by_name.get(item)
+        if cal is None:
+            continue
+        cal_id = str(cal["id"])
+        if cal_id in seen:
+            continue
+        selected.append(cal)
+        seen.add(cal_id)
     return selected
 
 
@@ -178,16 +204,18 @@ class SmarthomeCalendarConfigFlow(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        options = _calendar_multi_select(self._calendars)
-        schema = vol.Schema(
-            {vol.Required(CONF_CALENDAR_IDS): cv.multi_select(options)}
+        calendar_selector = SelectSelector(
+            SelectSelectorConfig(
+                options=_calendar_select_options(self._calendars),
+                mode=SelectSelectorMode.DROPDOWN,
+                multiple=True,
+            )
         )
+        schema = vol.Schema({vol.Required(CONF_CALENDAR_IDS): calendar_selector})
 
         if user_input is not None:
             try:
-                chosen = user_input.get(CONF_CALENDAR_IDS) or []
-                if not isinstance(chosen, list):
-                    chosen = [chosen]
+                chosen = _chosen_as_list(user_input.get(CONF_CALENDAR_IDS))
                 self._selected_calendars = _match_selected_calendars(
                     self._calendars, chosen
                 )
@@ -203,6 +231,9 @@ class SmarthomeCalendarConfigFlow(
             step_id="pick_calendars",
             data_schema=schema,
             errors=errors,
+            suggested_values={
+                CONF_CALENDAR_IDS: _all_calendar_ids(self._calendars),
+            },
         )
 
     async def async_step_assign_persons(
@@ -354,14 +385,18 @@ class SmarthomeCalendarOptionsFlowHandler(
             return self.async_abort(reason="invalid_auth")
 
         self._calendars = await client.async_list_calendars()
-        options = _calendar_multi_select(self._calendars)
+        calendar_selector = SelectSelector(
+            SelectSelectorConfig(
+                options=_calendar_select_options(self._calendars),
+                mode=SelectSelectorMode.DROPDOWN,
+                multiple=True,
+            )
+        )
         errors: dict[str, str] = {}
 
         if user_input is not None:
             try:
-                chosen = user_input.get(CONF_CALENDAR_IDS) or []
-                if not isinstance(chosen, list):
-                    chosen = [chosen]
+                chosen = _chosen_as_list(user_input.get(CONF_CALENDAR_IDS))
                 self._selected_calendars = _match_selected_calendars(
                     self._calendars, chosen
                 )
@@ -379,16 +414,16 @@ class SmarthomeCalendarOptionsFlowHandler(
                 _LOGGER.exception("Kalender-Optionen fehlgeschlagen")
                 errors["base"] = "unknown"
 
+        known_ids = set(_all_calendar_ids(self._calendars))
         current_ids = [
             str(item["id"])
             for item in entry.data.get(CONF_CALENDARS, [])
-            if isinstance(item, dict) and item.get("id")
+            if isinstance(item, dict) and str(item.get("id", "")) in known_ids
         ]
-        current_ids = [cid for cid in current_ids if cid in options]
+        if not current_ids:
+            current_ids = _all_calendar_ids(self._calendars)
 
-        schema = vol.Schema(
-            {vol.Required(CONF_CALENDAR_IDS): cv.multi_select(options)}
-        )
+        schema = vol.Schema({vol.Required(CONF_CALENDAR_IDS): calendar_selector})
         return self.async_show_form(
             step_id="init",
             data_schema=schema,
