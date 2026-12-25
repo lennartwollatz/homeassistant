@@ -105,10 +105,14 @@ class AppleCaldavClient:
         return bool(calendars)
 
     async def async_get_events(
-        self, start: datetime, end: datetime
+        self,
+        start: datetime,
+        end: datetime,
+        calendar_url: str | None = None,
     ) -> list[CalendarEvent]:
-        if not self._calendar_url:
+        url = calendar_url or self._calendar_url
+        if not url:
             return []
         return await self._hass.async_add_executor_job(
-            self._fetch_events_sync, start, end, self._calendar_url
+            self._fetch_events_sync, start, end, url
         )

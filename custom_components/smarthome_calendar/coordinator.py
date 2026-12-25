@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.calendar import CalendarEvent
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -16,6 +16,7 @@ from .const import (
     SOURCE_APPLE_CALDAV,
     SOURCE_ICAL,
     SOURCE_SMARTHOME,
+    get_configured_calendars,
 )
 from .ical_fetch import (
     IcalCalendarClient,
@@ -32,8 +33,10 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
-    """Poll for the current/next calendar event."""
+class SmarthomeCalendarCoordinator(
+    DataUpdateCoordinator[dict[str, CalendarEvent | None]]
+):
+    """Poll next events for all configured calendars."""
 
     def __init__(
         self,
@@ -43,7 +46,6 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
         api: SmarthomeCalendarApi | None = None,
         ical: IcalCalendarClient | None = None,
         caldav: AppleCaldavClient | None = None,
-        calendar_id: str | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -55,22 +57,29 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
         self._api = api
         self._ical = ical
         self._caldav = caldav
-        self._calendar_id = calendar_id
+        self._calendars = get_configured_calendars(entry)
 
-    async def _async_update_data(self) -> CalendarEvent | None:
+    @property
+    def calendars(self) -> list[dict[str, Any]]:
+        return self._calendars
+
+    async def _async_update_data(self) -> dict[str, CalendarEvent | None]:
         now = dt_util.now()
         window_end = now + timedelta(days=30)
-        events = await self._fetch_events(now, window_end)
-        return _pick_next_event(events, now)
+        result: dict[str, CalendarEvent | None] = {}
+        for calendar in self._calendars:
+            calendar_id = calendar["id"]
+            events = await self._fetch_events(calendar_id, now, window_end)
+            result[calendar_id] = _pick_next_event(events, now)
+        return result
 
     async def async_get_events_in_range(
-        self, start: datetime, end: datetime
+        self, calendar_id: str, start: datetime, end: datetime
     ) -> list[CalendarEvent]:
-        """Return calendar events between start and end (local HA timezone)."""
-        return await self._fetch_events(start, end)
+        return await self._fetch_events(calendar_id, start, end)
 
     async def _fetch_events(
-        self, start: datetime, end: datetime
+        self, calendar_id: str, start: datetime, end: datetime
     ) -> list[CalendarEvent]:
         source = self.entry.data.get("source")
         if source == SOURCE_ICAL and self._ical:
@@ -78,11 +87,13 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
 
         if source == SOURCE_APPLE_CALDAV and self._caldav:
             try:
-                return await self._caldav.async_get_events(start, end)
+                return await self._caldav.async_get_events(
+                    start, end, calendar_url=calendar_id
+                )
             except Exception as err:
                 raise UpdateFailed(f"Apple CalDAV nicht erreichbar: {err}") from err
 
-        if source == SOURCE_SMARTHOME and self._api and self._calendar_id:
+        if source == SOURCE_SMARTHOME and self._api:
             try:
                 raw = await self._api.async_get_events(
                     time_from=start.isoformat(),
@@ -93,7 +104,7 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
 
             events: list[CalendarEvent] = []
             for entry in raw:
-                if str(entry.get("calendarId", "")).strip() != self._calendar_id:
+                if str(entry.get("calendarId", "")).strip() != calendar_id:
                     continue
                 event = smarthome_entry_to_calendar_event(entry)
                 if event is not None and _event_overlaps(event, start, end):

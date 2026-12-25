@@ -5,12 +5,18 @@
         "title": "Kalender-Quelle",
         "description": "Direkt in Home Assistant – wie Smarthome calendar-apple, ohne Smarthome-Backend."
       },
-      "pick_calendar": {
+      "pick_calendars": {
         "title": "Kalender wählen",
-        "description": "Welcher Kalender aus dem Smarthome-Repository soll in Home Assistant erscheinen?",
+        "description": "Ein oder mehrere iCloud-Kalender für Home Assistant Kalendar auswählen.",
         "data": {
-          "calendar_id": "Kalender",
-          "name": "Anzeigename in Home Assistant"
+          "calendar_ids": "Kalender"
+        }
+      },
+      "assign_persons": {
+        "title": "Personen zuordnen",
+        "description": "Optional Personen pro Kalender zuordnen ({count} ausgewählt). Gespeichert als Attribut `persons` an jeder calendar-Entität.",
+        "data": {
+          "persons_0": "Personen"
         }
       },
       "ical": {
@@ -18,12 +24,13 @@
         "description": "Öffentliche oder private ICS-/Webcal-URL (z. B. iCloud/Google Abo-Link).",
         "data": {
           "ical_url": "ICS-URL",
-          "name": "Anzeigename"
+          "display_name": "Anzeigename",
+          "ical_persons": "Personen (optional)"
         }
       },
       "apple": {
         "title": "Apple / iCloud (CalDAV)",
-        "description": "Wie im Smarthome-Modul calendar-apple: Apple-ID und **app-spezifisches Passwort** (appleid.apple.com → Anmelden und Sicherheit → App-spezifische Passwörter). Kein normales Apple-Passwort und kein OAuth-„Access Token“.",
+        "description": "Apple-ID und **app-spezifisches Passwort** (appleid.apple.com → App-spezifische Passwörter). Kein normales Apple-Passwort.",
         "data": {
           "username": "Apple-ID (E-Mail)",
           "password": "App-spezifisches Passwort",
@@ -34,10 +41,32 @@
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen oder ungültige Antwort.",
       "invalid_auth": "Anmeldung fehlgeschlagen – Apple-ID und app-spezifisches Passwort prüfen.",
-      "no_calendars": "Es wurden keine sichtbaren Kalender vom Backend geliefert."
+      "no_calendars": "Mindestens einen Kalender auswählen."
     },
     "abort": {
-      "already_configured": "Dieser Kalender ist bereits eingerichtet."
+      "already_configured": "Dieses iCloud-Konto ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kalender bearbeiten",
+        "description": "Kalenderauswahl und Personenzuordnung ändern.",
+        "data": {
+          "calendar_ids": "Kalender"
+        }
+      },
+      "assign_persons": {
+        "title": "Personen zuordnen",
+        "description": "Personen pro Kalender ({count} ausgewählt).",
+        "data": {
+          "persons_0": "Personen"
+        }
+      }
+    },
+    "abort": {
+      "not_apple": "Nur für Apple/iCloud-CalDAV-Konten verfügbar.",
+      "invalid_auth": "Anmeldung fehlgeschlagen – Integration neu einrichten."
     }
   }
 }

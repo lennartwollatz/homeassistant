@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DOMAIN, SOURCE_APPLE_CALDAV, calendar_unique_id
 from .coordinator import SmarthomeCalendarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,32 +26,53 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: SmarthomeCalendarCoordinator = entry.runtime_data
-    async_add_entities([SmarthomeCalendarEntity(coordinator, entry)])
+    async_add_entities(
+        [
+            SmarthomeCalendarEntity(coordinator, entry, calendar)
+            for calendar in coordinator.calendars
+        ]
+    )
 
 
-class SmarthomeCalendarEntity(CoordinatorEntity[SmarthomeCalendarCoordinator], CalendarEntity):
-    """A calendar fed from Smarthome or an ICS URL."""
+class SmarthomeCalendarEntity(
+    CoordinatorEntity[SmarthomeCalendarCoordinator], CalendarEntity
+):
+    """One calendar (with optional person assignment)."""
 
     _attr_has_entity_name = True
-    _attr_name = None
 
     def __init__(
         self,
         coordinator: SmarthomeCalendarCoordinator,
         entry: ConfigEntry,
+        calendar: dict[str, Any],
     ) -> None:
         super().__init__(coordinator)
         self._entry = entry
-        self._attr_unique_id = entry.entry_id
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": entry.title,
-            "manufacturer": "Smarthome",
-        }
+        self._calendar_id: str = calendar["id"]
+        self._persons: list[str] = list(calendar.get("persons") or [])
+        self._attr_unique_id = calendar_unique_id(entry.entry_id, self._calendar_id)
+        self._attr_name = calendar.get("name") or self._calendar_id
+
+        device_name = entry.title
+        if entry.data.get("source") == SOURCE_APPLE_CALDAV and entry.data.get("username"):
+            device_name = f"iCloud ({entry.data['username']})"
+
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=device_name,
+            manufacturer="Apple",
+        )
 
     @property
     def event(self) -> CalendarEvent | None:
-        return self.coordinator.data
+        if not self.coordinator.data:
+            return None
+        return self.coordinator.data.get(self._calendar_id)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[str]]:
+        return {"persons": self._persons}
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -64,4 +87,6 @@ class SmarthomeCalendarEntity(CoordinatorEntity[SmarthomeCalendarCoordinator], C
     ) -> list[CalendarEvent]:
         start_date = dt_util.as_local(start_date)
         end_date = dt_util.as_local(end_date)
-        return await self.coordinator.async_get_events_in_range(start_date, end_date)
+        return await self.coordinator.async_get_events_in_range(
+            self._calendar_id, start_date, end_date
+        )

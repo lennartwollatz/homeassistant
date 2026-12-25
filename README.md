@@ -26,7 +26,7 @@ Liest Flugbestätigungen aus einem **IMAP-Postfach**, erkennt Flugnummern und Pa
 | **AeroDataBox** | RapidAPI-Key (Free Tier ~400 Units/Monat – Intervall beachten) |
 | **Dashboard** | Custom Card `flight-inbox-card` mit Fortschrittsbalken und Verspätung in Rot |
 
-**Installation:** `custom_components/flight_inbox` nach `<HA config>/custom_components/flight_inbox` kopieren, HA neu starten, Integration **Flight Inbox** hinzufügen.
+**Installation:** Ordner nach `<HA config>/custom_components/flight_inbox` kopieren **oder** per Git-Symlink auf dem Server (siehe [docs/GIT-UND-DEPLOYMENT.md](docs/GIT-UND-DEPLOYMENT.md) – inkl. `flight_inbox` in `scripts/ha-deploy-symlinks.sh`). Danach HA neu starten, Integration **Flight Inbox** hinzufügen.
 
 **Lovelace-Ressource** (Einstellungen → Dashboards → Ressourcen):
 
