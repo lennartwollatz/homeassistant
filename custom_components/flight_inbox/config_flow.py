@@ -9,20 +9,7 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import (
-    BooleanSelector,
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
-    SelectSelectorMode,
-    TextSelector,
-    TextSelectorConfig,
-    TextSelectorType,
-)
+from homeassistant.helpers import config_validation as cv
 
 from .const import (
     CONF_EXTRA_SENDER_DOMAINS,
@@ -46,8 +33,6 @@ from .const import (
     DEFAULT_NAME,
     DOMAIN,
 )
-from .flight_status import AeroDataBoxClient
-from .imap_reader import ImapConnectionError, async_list_imap_folders, async_test_imap_login
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,15 +46,10 @@ _IMAP_ERROR_CODES = frozenset(
     }
 )
 
-
-def _imap_kwargs(imap: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "host": imap[CONF_IMAP_HOST],
-        "port": int(imap[CONF_IMAP_PORT]),
-        "use_ssl": bool(imap[CONF_IMAP_SSL]),
-        "username": imap[CONF_IMAP_USERNAME],
-        "password": imap[CONF_IMAP_PASSWORD],
-    }
+try:
+    from homeassistant.config_entries import ConfigFlowResult
+except ImportError:
+    from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 
 def _coerce_port(value: object) -> int:
@@ -84,15 +64,24 @@ def _coerce_port(value: object) -> int:
     raise TypeError(f"invalid port: {value!r}")
 
 
+def _imap_kwargs(imap: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "host": imap[CONF_IMAP_HOST],
+        "port": int(imap[CONF_IMAP_PORT]),
+        "use_ssl": bool(imap[CONF_IMAP_SSL]),
+        "username": imap[CONF_IMAP_USERNAME],
+        "password": imap[CONF_IMAP_PASSWORD],
+    }
+
+
 def _user_data_schema() -> vol.Schema:
-    """Schema without vol.Required(..., default=...) — that breaks the config flow."""
     return vol.Schema(
         {
             vol.Required(CONF_IMAP_HOST): str,
-            vol.Optional(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): NumberSelector(
-                NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
+            vol.Optional(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=65535)
             ),
-            vol.Optional(CONF_IMAP_SSL, default=True): BooleanSelector(),
+            vol.Optional(CONF_IMAP_SSL, default=True): cv.boolean,
             vol.Required(CONF_IMAP_USERNAME): str,
             vol.Required(CONF_IMAP_PASSWORD): str,
         }
@@ -104,12 +93,6 @@ def _default_user_suggested() -> dict[str, Any]:
         CONF_IMAP_PORT: DEFAULT_IMAP_PORT_SSL,
         CONF_IMAP_SSL: True,
     }
-
-
-try:
-    from homeassistant.config_entries import ConfigFlowResult
-except ImportError:
-    from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 
 @config_entries.HANDLERS.register(DOMAIN)
@@ -126,10 +109,13 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        _LOGGER.debug("flight_inbox config flow: user step")
         errors: dict[str, str] = {}
         schema = _user_data_schema()
 
         if user_input is not None:
+            from .imap_reader import ImapConnectionError, async_test_imap_login
+
             try:
                 host = str(user_input[CONF_IMAP_HOST]).strip()
                 port = _coerce_port(user_input[CONF_IMAP_PORT])
@@ -159,7 +145,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         )
                         errors["base"] = code
                     except Exception:  # noqa: BLE001
-                        _LOGGER.exception("IMAP login failed")
+                        _LOGGER.exception("flight_inbox IMAP login failed")
                         errors["base"] = "cannot_connect"
                     else:
                         self._imap = {
@@ -190,6 +176,8 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if not self._imap:
             return await self.async_step_user()
 
+        from .imap_reader import ImapConnectionError, async_list_imap_folders
+
         errors: dict[str, str] = {}
         if not self._folder_names:
             try:
@@ -198,37 +186,37 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             except ImapConnectionError as err:
                 code = (
-                    err.code if err.code in _IMAP_ERROR_CODES else "cannot_connect_folders"
+                    err.code
+                    if err.code in _IMAP_ERROR_CODES
+                    else "cannot_connect_folders"
                 )
                 errors["base"] = code
             except Exception:  # noqa: BLE001
-                _LOGGER.exception("IMAP folder list failed")
+                _LOGGER.exception("flight_inbox IMAP folder list failed")
                 errors["base"] = "cannot_connect_folders"
             else:
                 if not self._folder_names:
                     errors["base"] = "no_folders"
 
         if errors and not self._folder_names:
-            folder_error = errors.get("base", "cannot_connect_folders")
             imap_snapshot = dict(self._imap)
             self._imap = {}
             self._folder_names = []
             return self.async_show_form(
                 step_id="user",
                 data_schema=_user_data_schema(),
-                errors={"base": folder_error},
+                errors={"base": errors.get("base", "cannot_connect_folders")},
                 suggested_values={
                     **_default_user_suggested(),
                     CONF_IMAP_HOST: imap_snapshot.get(CONF_IMAP_HOST, ""),
-                    CONF_IMAP_PORT: imap_snapshot.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT_SSL),
+                    CONF_IMAP_PORT: imap_snapshot.get(
+                        CONF_IMAP_PORT, DEFAULT_IMAP_PORT_SSL
+                    ),
                     CONF_IMAP_SSL: imap_snapshot.get(CONF_IMAP_SSL, True),
                     CONF_IMAP_USERNAME: imap_snapshot.get(CONF_IMAP_USERNAME, ""),
                 },
             )
 
-        options = [
-            SelectOptionDict(value=name, label=name) for name in self._folder_names
-        ]
         default_folders = (
             [DEFAULT_MAIL_FOLDER]
             if DEFAULT_MAIL_FOLDER in self._folder_names
@@ -236,13 +224,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
         schema = vol.Schema(
             {
-                vol.Required(CONF_MAIL_FOLDERS): SelectSelector(
-                    SelectSelectorConfig(
-                        options=options,
-                        mode=SelectSelectorMode.DROPDOWN,
-                        multiple=True,
-                    )
-                ),
+                vol.Required(CONF_MAIL_FOLDERS): cv.multi_select(self._folder_names),
             }
         )
 
@@ -265,15 +247,13 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_RAPIDAPI_KEY): TextSelector(
-                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                ),
-            }
-        )
+        schema = vol.Schema({vol.Required(CONF_RAPIDAPI_KEY): str})
 
         if user_input is not None:
+            from .flight_status import AeroDataBoxClient
+
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
             api_key = (user_input.get(CONF_RAPIDAPI_KEY) or "").strip()
             if not api_key:
                 errors["base"] = "invalid_api_key"
@@ -283,7 +263,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 try:
                     valid = await client.async_validate()
                 except Exception:  # noqa: BLE001
-                    _LOGGER.exception("AeroDataBox validation failed")
+                    _LOGGER.exception("flight_inbox AeroDataBox validation failed")
                     errors["base"] = "cannot_connect"
                 else:
                     if not valid:
@@ -303,22 +283,16 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_NAME, default=DEFAULT_NAME): str,
                 vol.Optional(
                     CONF_MAIL_SCAN_DAYS, default=DEFAULT_MAIL_SCAN_DAYS
-                ): NumberSelector(
-                    NumberSelectorConfig(min=1, max=90, mode=NumberSelectorMode.BOX)
-                ),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=90)),
                 vol.Optional(
                     CONF_MAIL_SCAN_INTERVAL,
                     default=DEFAULT_MAIL_SCAN_INTERVAL_MIN,
-                ): NumberSelector(
-                    NumberSelectorConfig(min=5, max=120, mode=NumberSelectorMode.BOX)
-                ),
+                ): vol.All(vol.Coerce(int), vol.Range(min=5, max=120)),
                 vol.Optional(CONF_EXTRA_SENDER_DOMAINS, default=""): str,
                 vol.Optional(CONF_PARSER_LANGUAGE, default="de"): vol.In(["de", "en"]),
                 vol.Optional(
                     CONF_LANDED_VISIBLE_HOURS, default=DEFAULT_LANDED_VISIBLE_HOURS
-                ): NumberSelector(
-                    NumberSelectorConfig(min=0, max=168, mode=NumberSelectorMode.BOX)
-                ),
+                ): vol.All(vol.Coerce(int), vol.Range(min=0, max=168)),
             }
         )
 

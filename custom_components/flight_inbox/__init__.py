@@ -27,7 +27,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register Lovelace card static path."""
     card_path = Path(__file__).parent / "www" / "flight-inbox-card.js"
     if card_path.is_file():
-        hass.http.register_static_path(CARD_URL_PATH, str(card_path))
+        try:
+            hass.http.register_static_path(CARD_URL_PATH, str(card_path))
+        except ValueError:
+            _LOGGER.debug("flight_inbox card path already registered")
     return True
 
 

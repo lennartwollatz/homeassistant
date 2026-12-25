@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Flight Inbox",
-        "description": "IMAP-Zugang zum Postfach. **WEB.DE / GMX:** Server `imap.web.de`, Port **993**, SSL an. In den E-Mail-Einstellungen muss **POP3/IMAP-Zugriff** aktiv sein. Als Passwort nur ein **App-Passwort** (nicht dein Login-Passwort) – bei Problemen altes App-Passwort löschen und neu erstellen.",
+        "description": "IMAP-Zugang zum Postfach. WEB.DE/GMX: Server imap.web.de, Port 993, SSL an. POP3/IMAP in den E-Mail-Einstellungen aktivieren. Nur App-Passwort verwenden (nicht das Login-Passwort).",
         "data": {
           "imap_host": "IMAP-Server",
           "imap_port": "Port",
