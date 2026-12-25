@@ -10,7 +10,13 @@ from homeassistant.components.calendar import CalendarEvent
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SCAN_INTERVAL, SOURCE_ICAL, SOURCE_SMARTHOME
+from .const import (
+    DOMAIN,
+    SCAN_INTERVAL,
+    SOURCE_APPLE_CALDAV,
+    SOURCE_ICAL,
+    SOURCE_SMARTHOME,
+)
 from .ical_fetch import (
     IcalCalendarClient,
     smarthome_entry_to_calendar_event,
@@ -21,6 +27,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .api import SmarthomeCalendarApi
+    from .caldav_client import AppleCaldavClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +42,7 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
         *,
         api: SmarthomeCalendarApi | None = None,
         ical: IcalCalendarClient | None = None,
+        caldav: AppleCaldavClient | None = None,
         calendar_id: str | None = None,
     ) -> None:
         super().__init__(
@@ -46,6 +54,7 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
         self.entry = entry
         self._api = api
         self._ical = ical
+        self._caldav = caldav
         self._calendar_id = calendar_id
 
     async def _async_update_data(self) -> CalendarEvent | None:
@@ -66,6 +75,12 @@ class SmarthomeCalendarCoordinator(DataUpdateCoordinator[CalendarEvent | None]):
         source = self.entry.data.get("source")
         if source == SOURCE_ICAL and self._ical:
             return await self._ical.async_get_events(start, end)
+
+        if source == SOURCE_APPLE_CALDAV and self._caldav:
+            try:
+                return await self._caldav.async_get_events(start, end)
+            except Exception as err:
+                raise UpdateFailed(f"Apple CalDAV nicht erreichbar: {err}") from err
 
         if source == SOURCE_SMARTHOME and self._api and self._calendar_id:
             try:

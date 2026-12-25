@@ -1,0 +1,9 @@
+scan_mailbox:
+  name: Postfach scannen
+  description: Liest das IMAP-Postfach sofort nach neuen Flug-E-Mails durch.
+  fields: {}
+
+refresh_flights:
+  name: Flugstatus aktualisieren
+  description: Aktualisiert den Live-Status aller gespeicherten Flüge über AeroDataBox.
+  fields: {}

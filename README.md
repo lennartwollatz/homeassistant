@@ -2,16 +2,48 @@
 
 Integrationen aus dem [Smarthome-Projekt](C:\Users\LennartWollatz\Documents\Entwicklung\smarthome) und Erweiterungen für Home Assistant.
 
-## Smarthome Kalender (`smarthome_calendar`)
+## Kalender CalDAV (`smarthome_calendar`)
 
-Bindet Termine wie das Smarthome-Modul **Kalender** an die Home-Assistant-App **Kalendar** (Plattform `calendar`).
+Bindet Termine direkt an die Home-Assistant-App **Kalendar** – Nachbau von Smarthome **calendar-apple**, **ohne** laufendes Smarthome-Backend.
 
 | Quelle | Beschreibung |
 |--------|----------------|
-| **Smarthome-Backend** | Liest Kalender und Termine über `GET /api/modules/calendar/…` (optional Bearer-Token wie im Frontend). In der Einrichtung wählst du einen konkreten Kalender aus der Liste. |
-| **ICS-URL** | Privater/öffentlicher ICS- oder Webcal-Feed (z. B. Google/iCloud Abo-Link). |
+| **Apple / iCloud (CalDAV)** | Apple-ID + **app-spezifisches Passwort**, Kalender wählen, Termine per CalDAV (`https://caldav.icloud.com`). |
+| **ICS-URL** | Optional: privater Webcal/ICS-Feed. |
 
 **Installation:** Ordner `custom_components/smarthome_calendar` nach `<HA config>/custom_components/smarthome_calendar` kopieren (siehe [docs/GIT-UND-DEPLOYMENT.md](docs/GIT-UND-DEPLOYMENT.md)), Home Assistant neu starten, Integration **Smarthome Kalender** hinzufügen.
+
+---
+
+## Flight Inbox (`flight_inbox`)
+
+Liest Flugbestätigungen aus einem **IMAP-Postfach**, erkennt Flugnummern und Passagiere, holt **Live-Status und Verspätung** über **AeroDataBox** (RapidAPI) und zeigt die nächsten Flüge im Dashboard (Apple-Widget-Stil).
+
+| Komponente | Beschreibung |
+|------------|----------------|
+| **IMAP** | Beliebiger Server (Host, Port, SSL), Ordner z. B. `INBOX` |
+| **Parser** | Heuristik für gängige Airlines + Flugnummern, Routen, Passagiere |
+| **AeroDataBox** | RapidAPI-Key (Free Tier ~400 Units/Monat – Intervall beachten) |
+| **Dashboard** | Custom Card `flight-inbox-card` mit Fortschrittsbalken und Verspätung in Rot |
+
+**Installation:** `custom_components/flight_inbox` nach `<HA config>/custom_components/flight_inbox` kopieren, HA neu starten, Integration **Flight Inbox** hinzufügen.
+
+**Lovelace-Ressource** (Einstellungen → Dashboards → Ressourcen):
+
+```yaml
+url: /flight_inbox/flight-inbox-card.js
+type: module
+```
+
+**Karte:**
+
+```yaml
+type: custom:flight-inbox-card
+entity: sensor.<dein_geraet>_nachste_fluge
+max_flights: 3
+```
+
+**Services:** `flight_inbox.scan_mailbox`, `flight_inbox.refresh_flights`
 
 ---
 

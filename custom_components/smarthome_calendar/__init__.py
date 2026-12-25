@@ -10,13 +10,18 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import SmarthomeCalendarApi
+from .caldav_client import AppleCaldavClient
 from .const import (
     CONF_API_TOKEN,
     CONF_BASE_URL,
     CONF_CALENDAR_ID,
     CONF_ICAL_URL,
+    CONF_PASSWORD,
+    CONF_SERVER,
     CONF_SOURCE,
+    CONF_USERNAME,
     DOMAIN,
+    SOURCE_APPLE_CALDAV,
     SOURCE_ICAL,
     SOURCE_SMARTHOME,
 )
@@ -34,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     source = entry.data[CONF_SOURCE]
     api: SmarthomeCalendarApi | None = None
     ical: IcalCalendarClient | None = None
+    caldav: AppleCaldavClient | None = None
     calendar_id: str | None = entry.data.get(CONF_CALENDAR_ID)
 
     if source == SOURCE_SMARTHOME:
@@ -44,12 +50,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     elif source == SOURCE_ICAL:
         ical = IcalCalendarClient(session, entry.data[CONF_ICAL_URL])
+    elif source == SOURCE_APPLE_CALDAV:
+        caldav = AppleCaldavClient(
+            hass,
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+            server=entry.data.get(CONF_SERVER),
+            calendar_url=calendar_id,
+        )
 
     coordinator = SmarthomeCalendarCoordinator(
         hass,
         entry,
         api=api,
         ical=ical,
+        caldav=caldav,
         calendar_id=calendar_id,
     )
     await coordinator.async_config_entry_first_refresh()

@@ -199,6 +199,32 @@ def _optional_str(prop: Any) -> str | None:
     return text or None
 
 
+def events_from_ics_bytes(body: bytes) -> list[CalendarEvent]:
+    """Parse all VEVENT components from raw ICS data."""
+    cal = Calendar.from_ical(body)
+    events: list[CalendarEvent] = []
+    for component in cal.walk("VEVENT"):
+        event = _component_to_calendar_event(component)
+        if event is not None:
+            events.append(event)
+    return events
+
+
+def filter_events_in_range(
+    events: list[CalendarEvent],
+    start_date: datetime,
+    end_date: datetime,
+) -> list[CalendarEvent]:
+    """Keep events overlapping [start_date, end_date) per HA calendar rules."""
+    filtered = [
+        event
+        for event in events
+        if _event_overlaps(event, start_date, end_date)
+    ]
+    filtered.sort(key=_sort_key)
+    return filtered
+
+
 def smarthome_entry_to_calendar_event(entry: dict[str, Any]) -> CalendarEvent | None:
     """Map Smarthome DeviceCalendarEntry JSON to CalendarEvent."""
     title = str(entry.get("title", "")).strip() or "(ohne Titel)"

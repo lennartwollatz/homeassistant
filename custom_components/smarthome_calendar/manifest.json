@@ -1,11 +1,11 @@
 {
   "domain": "smarthome_calendar",
-  "name": "Smarthome Kalender",
+  "name": "Kalender CalDAV (Apple/iCloud)",
   "codeowners": ["@local"],
   "config_flow": true,
   "documentation": "https://github.com/local/smarthome_calendar",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "requirements": ["icalendar>=5.0.11"],
-  "version": "1.0.0"
+  "requirements": ["icalendar>=5.0.11", "caldav>=1.4.0"],
+  "version": "1.2.0"
 }

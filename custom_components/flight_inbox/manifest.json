@@ -1,0 +1,11 @@
+{
+  "domain": "flight_inbox",
+  "name": "Flight Inbox",
+  "codeowners": ["@local"],
+  "config_flow": true,
+  "documentation": "https://github.com/local/flight_inbox",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "requirements": ["beautifulsoup4>=4.12.0", "python-dateutil>=2.8.2"],
+  "version": "1.0.0"
+}

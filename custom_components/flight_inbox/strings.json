@@ -1,0 +1,45 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Flight Inbox",
+        "description": "IMAP-Zugang zum Postfach, aus dem Flugbestätigungen gelesen werden.",
+        "data": {
+          "imap_host": "IMAP-Server",
+          "imap_port": "Port",
+          "imap_ssl": "SSL verwenden",
+          "imap_username": "Benutzername",
+          "imap_password": "Passwort",
+          "mail_folder": "Postfachordner"
+        }
+      },
+      "api": {
+        "title": "AeroDataBox (RapidAPI)",
+        "description": "Kostenloser RapidAPI-Account und Abo **AeroDataBox Basic**. API-Key von rapidapi.com → AeroDataBox → Header **X-RapidAPI-Key**.",
+        "data": {
+          "rapidapi_key": "RapidAPI-Key"
+        }
+      },
+      "options": {
+        "title": "Optionen",
+        "description": "Scan-Intervall und Parser-Einstellungen.",
+        "data": {
+          "name": "Anzeigename in Home Assistant",
+          "mail_scan_days": "E-Mails der letzten Tage",
+          "mail_scan_interval_min": "Mail-Scan Intervall (Minuten)",
+          "extra_sender_domains": "Zusätzliche Absender-Domains (kommagetrennt)",
+          "parser_language": "Parser-Sprache",
+          "landed_visible_hours": "Gelandete Flüge anzeigen (Stunden)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung fehlgeschlagen – Host, Port oder Ordner prüfen.",
+      "invalid_auth": "Anmeldung fehlgeschlagen – Benutzer oder Passwort prüfen.",
+      "invalid_api_key": "RapidAPI-Key ungültig oder AeroDataBox nicht abonniert."
+    },
+    "abort": {
+      "already_configured": "Dieses Postfach ist bereits eingerichtet."
+    }
+  }
+}

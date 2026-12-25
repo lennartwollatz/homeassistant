@@ -2,19 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Smarthome Kalender",
-        "description": "Termine wie im Smarthome-Kalender-Modul an Home Assistant Kalendar anbinden.",
-        "data": {
-          "source": "Quelle"
-        }
-      },
-      "smarthome": {
-        "title": "Smarthome-Backend",
-        "description": "Verbindung zum zentralen Kalender des Smarthome-Backends ({hint}). Optional: API-Token wie im Frontend (Bearer).",
-        "data": {
-          "base_url": "API-Basis-URL",
-          "api_token": "API-Token (optional)"
-        }
+        "title": "Kalender-Quelle",
+        "description": "Direkt in Home Assistant – wie Smarthome calendar-apple, ohne Smarthome-Backend."
       },
       "pick_calendar": {
         "title": "Kalender wählen",
@@ -31,10 +20,20 @@
           "ical_url": "ICS-URL",
           "name": "Anzeigename"
         }
+      },
+      "apple": {
+        "title": "Apple / iCloud (CalDAV)",
+        "description": "Wie im Smarthome-Modul calendar-apple: Apple-ID und **app-spezifisches Passwort** (appleid.apple.com → Anmelden und Sicherheit → App-spezifische Passwörter). Kein normales Apple-Passwort und kein OAuth-„Access Token“.",
+        "data": {
+          "username": "Apple-ID (E-Mail)",
+          "password": "App-spezifisches Passwort",
+          "server": "CalDAV-Server"
+        }
       }
     },
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen oder ungültige Antwort.",
+      "invalid_auth": "Anmeldung fehlgeschlagen – Apple-ID und app-spezifisches Passwort prüfen.",
       "no_calendars": "Es wurden keine sichtbaren Kalender vom Backend geliefert."
     },
     "abort": {
