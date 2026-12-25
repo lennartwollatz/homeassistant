@@ -29,6 +29,7 @@ class FlightInboxStorage:
             self._data = {
                 "processed_message_ids": [],
                 "last_imap_uid": None,
+                "last_imap_uids": {},
                 "bookings": {},
             }
             return
@@ -37,23 +38,31 @@ class FlightInboxStorage:
             self._data["bookings"] = {}
         if "processed_message_ids" not in self._data:
             self._data["processed_message_ids"] = []
+        if "last_imap_uids" not in self._data:
+            self._data["last_imap_uids"] = {}
 
     async def async_save(self) -> None:
         if self._data is not None:
             await self._store.async_save(self._data)
 
-    @property
-    def last_imap_uid(self) -> int | None:
+    def last_imap_uid_for_folder(self, folder: str) -> int | None:
         if not self._data:
             return None
-        val = self._data.get("last_imap_uid")
-        return int(val) if val is not None else None
+        uids: dict[str, Any] = self._data.get("last_imap_uids") or {}
+        val = uids.get(folder)
+        if val is not None:
+            return int(val)
+        legacy = self._data.get("last_imap_uid")
+        if legacy is not None and folder.upper() == "INBOX":
+            return int(legacy)
+        return None
 
-    def set_last_imap_uid(self, uid: int) -> None:
+    def set_last_imap_uid_for_folder(self, folder: str, uid: int) -> None:
         assert self._data is not None
-        current = self._data.get("last_imap_uid")
+        uids: dict[str, int] = self._data.setdefault("last_imap_uids", {})
+        current = uids.get(folder)
         if current is None or uid > int(current):
-            self._data["last_imap_uid"] = uid
+            uids[folder] = uid
 
     def is_message_processed(self, message_id: str) -> bool:
         assert self._data is not None

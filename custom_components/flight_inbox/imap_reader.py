@@ -5,6 +5,7 @@ from __future__ import annotations
 import email
 import imaplib
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.header import decode_header
@@ -107,11 +108,7 @@ def _fetch_messages_sync(
     min_uid: int | None,
 ) -> list[MailMessage]:
     messages: list[MailMessage] = []
-    if use_ssl:
-        client: imaplib.IMAP4 = imaplib.IMAP4_SSL(host, port)
-    else:
-        client = imaplib.IMAP4(host, port)
-        client.starttls()
+    client = _imap_client(host, port, use_ssl)
 
     try:
         client.login(username, password)
@@ -168,6 +165,125 @@ def _fetch_messages_sync(
     return messages
 
 
+def _imap_client(host: str, port: int, use_ssl: bool) -> imaplib.IMAP4:
+    if use_ssl:
+        return imaplib.IMAP4_SSL(host, port)
+    client = imaplib.IMAP4(host, port)
+    client.starttls()
+    return client
+
+
+_MAILBOX_LINE_RE = re.compile(r' "([^"]+)"\s*$')
+
+
+def _parse_mailbox_list_line(line: bytes | None) -> str | None:
+    if not line:
+        return None
+    try:
+        decoded = line.decode("utf-8", errors="replace")
+    except (UnicodeDecodeError, AttributeError):
+        return None
+    if "\\Noselect" in decoded or "\\NoSelect" in decoded:
+        return None
+    match = _MAILBOX_LINE_RE.search(decoded)
+    if match:
+        return match.group(1)
+    parts = decoded.rsplit(" ", 1)
+    if len(parts) == 2:
+        return parts[1].strip('"')
+    return None
+
+
+def _list_folders_sync(
+    *,
+    host: str,
+    port: int,
+    use_ssl: bool,
+    username: str,
+    password: str,
+) -> list[str]:
+    client = _imap_client(host, port, use_ssl)
+    try:
+        client.login(username, password)
+        status, mailbox_lines = client.list()
+        if status != "OK" or not mailbox_lines:
+            return []
+        names: list[str] = []
+        for line in mailbox_lines:
+            if not isinstance(line, (bytes, bytearray)):
+                continue
+            name = _parse_mailbox_list_line(line)
+            if name and name not in names:
+                names.append(name)
+        return sorted(names, key=lambda x: (x.upper() != "INBOX", x.lower()))
+    finally:
+        try:
+            client.logout()
+        except imaplib.IMAP4.error:
+            pass
+
+
+def _validate_login_sync(
+    *,
+    host: str,
+    port: int,
+    use_ssl: bool,
+    username: str,
+    password: str,
+) -> bool:
+    client = _imap_client(host, port, use_ssl)
+    try:
+        client.login(username, password)
+        return True
+    except imaplib.IMAP4.error:
+        return False
+    finally:
+        try:
+            client.logout()
+        except imaplib.IMAP4.error:
+            pass
+
+
+async def async_validate_imap_login(
+    hass: HomeAssistant,
+    *,
+    host: str,
+    port: int,
+    use_ssl: bool,
+    username: str,
+    password: str,
+) -> bool:
+    """Test IMAP login only."""
+    return await hass.async_add_executor_job(
+        _validate_login_sync,
+        host=host,
+        port=port,
+        use_ssl=use_ssl,
+        username=username,
+        password=password,
+    )
+
+
+async def async_list_imap_folders(
+    hass: HomeAssistant,
+    *,
+    host: str,
+    port: int,
+    use_ssl: bool,
+    username: str,
+    password: str,
+) -> list[str]:
+    """Return selectable IMAP mailbox names."""
+    return await hass.async_add_executor_job(
+        _list_folders_sync,
+        host=host,
+        port=port,
+        use_ssl=use_ssl,
+        username=username,
+        password=password,
+    )
+
+
 async def async_validate_imap(
     hass: HomeAssistant,
     *,
@@ -181,15 +297,13 @@ async def async_validate_imap(
     """Test IMAP login and folder access."""
 
     def _test() -> bool:
-        if use_ssl:
-            client = imaplib.IMAP4_SSL(host, port)
-        else:
-            client = imaplib.IMAP4(host, port)
-            client.starttls()
+        client = _imap_client(host, port, use_ssl)
         try:
             client.login(username, password)
             status, _ = client.select(folder, readonly=True)
             return status == "OK"
+        except imaplib.IMAP4.error:
+            return False
         finally:
             try:
                 client.logout()

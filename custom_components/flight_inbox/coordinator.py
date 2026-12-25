@@ -19,7 +19,7 @@ from .const import (
     CONF_IMAP_SSL,
     CONF_IMAP_USERNAME,
     CONF_LANDED_VISIBLE_HOURS,
-    CONF_MAIL_FOLDER,
+    mail_folders_from_entry_data,
     CONF_MAIL_SCAN_DAYS,
     CONF_MAIL_SCAN_INTERVAL,
     CONF_RAPIDAPI_KEY,
@@ -126,32 +126,33 @@ class FlightInboxCoordinator(DataUpdateCoordinator[list[FlightView]]):
         since_days = int(self.entry.data.get(CONF_MAIL_SCAN_DAYS, 14))
         extra = self.entry.data.get(CONF_EXTRA_SENDER_DOMAINS) or []
 
+        folders = mail_folders_from_entry_data(self.entry.data)
         try:
-            messages = await async_fetch_messages(
-                self.hass,
-                host=self.entry.data[CONF_IMAP_HOST],
-                port=int(self.entry.data[CONF_IMAP_PORT]),
-                use_ssl=bool(self.entry.data[CONF_IMAP_SSL]),
-                username=self.entry.data[CONF_IMAP_USERNAME],
-                password=self.entry.data[CONF_IMAP_PASSWORD],
-                folder=self.entry.data.get(CONF_MAIL_FOLDER, "INBOX"),
-                since_days=since_days,
-                min_uid=self.storage.last_imap_uid,
-            )
+            for folder in folders:
+                messages = await async_fetch_messages(
+                    self.hass,
+                    host=self.entry.data[CONF_IMAP_HOST],
+                    port=int(self.entry.data[CONF_IMAP_PORT]),
+                    use_ssl=bool(self.entry.data[CONF_IMAP_SSL]),
+                    username=self.entry.data[CONF_IMAP_USERNAME],
+                    password=self.entry.data[CONF_IMAP_PASSWORD],
+                    folder=folder,
+                    since_days=since_days,
+                    min_uid=self.storage.last_imap_uid_for_folder(folder),
+                )
+                for msg in messages:
+                    self.storage.set_last_imap_uid_for_folder(folder, msg.uid)
+                    if self.storage.is_message_processed(msg.message_id):
+                        continue
+                    if not msg.message_id:
+                        continue
+                    parsed_list = parse_flight_email(msg, extra)
+                    if parsed_list:
+                        for parsed in parsed_list:
+                            self.storage.upsert_parsed(parsed)
+                    self.storage.mark_message_processed(msg.message_id)
         except OSError as err:
             raise UpdateFailed(f"IMAP: {err}") from err
-
-        for msg in messages:
-            self.storage.set_last_imap_uid(msg.uid)
-            if self.storage.is_message_processed(msg.message_id):
-                continue
-            if not msg.message_id:
-                continue
-            parsed_list = parse_flight_email(msg, extra)
-            if parsed_list:
-                for parsed in parsed_list:
-                    self.storage.upsert_parsed(parsed)
-            self.storage.mark_message_processed(msg.message_id)
 
         self._last_mail_scan = now
         await self.storage.async_save()

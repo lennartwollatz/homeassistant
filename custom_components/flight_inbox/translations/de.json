@@ -9,8 +9,14 @@
           "imap_port": "Port",
           "imap_ssl": "SSL verwenden",
           "imap_username": "Benutzername",
-          "imap_password": "Passwort",
-          "mail_folder": "Postfachordner"
+          "imap_password": "Passwort"
+        }
+      },
+      "folders": {
+        "title": "Postfachordner",
+        "description": "Wähle einen oder mehrere Ordner, die nach Flug-E-Mails durchsucht werden.",
+        "data": {
+          "mail_folders": "Ordner"
         }
       },
       "api": {
@@ -36,7 +42,9 @@
     "error": {
       "cannot_connect": "Verbindung fehlgeschlagen – Host, Port oder Ordner prüfen.",
       "invalid_auth": "Anmeldung fehlgeschlagen – Benutzer oder Passwort prüfen.",
-      "invalid_api_key": "RapidAPI-Key ungültig oder AeroDataBox nicht abonniert."
+      "invalid_api_key": "RapidAPI-Key ungültig oder AeroDataBox nicht abonniert.",
+      "no_folders": "Keine Postfachordner vom Server gemeldet.",
+      "no_folders_selected": "Bitte mindestens einen Ordner auswählen."
     },
     "abort": {
       "already_configured": "Dieses Postfach ist bereits eingerichtet."

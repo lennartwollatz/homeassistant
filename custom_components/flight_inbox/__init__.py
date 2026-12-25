@@ -10,7 +10,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 
-from .const import CARD_URL_PATH, DOMAIN
+from .const import (
+    CARD_URL_PATH,
+    CONF_MAIL_FOLDER,
+    CONF_MAIL_FOLDERS,
+    DOMAIN,
+)
 from .coordinator import FlightInboxCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +28,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     card_path = Path(__file__).parent / "www" / "flight-inbox-card.js"
     if card_path.is_file():
         hass.http.register_static_path(CARD_URL_PATH, str(card_path))
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate config entry."""
+    if entry.version == 1:
+        data = dict(entry.data)
+        if CONF_MAIL_FOLDERS not in data and CONF_MAIL_FOLDER in data:
+            data[CONF_MAIL_FOLDERS] = [data.pop(CONF_MAIL_FOLDER)]
+        elif CONF_MAIL_FOLDERS not in data:
+            data[CONF_MAIL_FOLDERS] = ["INBOX"]
+        hass.config_entries.async_update_entry(entry, data=data, version=2)
     return True
 
 

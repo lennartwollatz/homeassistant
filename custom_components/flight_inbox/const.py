@@ -10,6 +10,7 @@ CONF_IMAP_SSL = "imap_ssl"
 CONF_IMAP_USERNAME = "imap_username"
 CONF_IMAP_PASSWORD = "imap_password"
 CONF_MAIL_FOLDER = "mail_folder"
+CONF_MAIL_FOLDERS = "mail_folders"
 CONF_MAIL_SCAN_DAYS = "mail_scan_days"
 CONF_MAIL_SCAN_INTERVAL = "mail_scan_interval_min"
 CONF_RAPIDAPI_KEY = "rapidapi_key"
@@ -35,3 +36,16 @@ STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.bookings"
 
 CARD_URL_PATH = "/flight_inbox/flight-inbox-card.js"
+
+CONFIG_ENTRY_VERSION = 2
+
+
+def mail_folders_from_entry_data(data: dict[str, object]) -> list[str]:
+    """Return configured mailbox folders (with legacy single-folder support)."""
+    folders = data.get(CONF_MAIL_FOLDERS)
+    if isinstance(folders, list) and folders:
+        return [str(f) for f in folders]
+    legacy = data.get(CONF_MAIL_FOLDER)
+    if legacy:
+        return [str(legacy)]
+    return [DEFAULT_MAIL_FOLDER]
