@@ -83,6 +83,29 @@ def _coerce_port(value: object) -> int:
         return int(value.strip())
     raise TypeError(f"invalid port: {value!r}")
 
+
+def _user_data_schema() -> vol.Schema:
+    """Schema without vol.Required(..., default=...) — that breaks the config flow."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_IMAP_HOST): str,
+            vol.Optional(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): NumberSelector(
+                NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
+            ),
+            vol.Optional(CONF_IMAP_SSL, default=True): BooleanSelector(),
+            vol.Required(CONF_IMAP_USERNAME): str,
+            vol.Required(CONF_IMAP_PASSWORD): str,
+        }
+    )
+
+
+def _default_user_suggested() -> dict[str, Any]:
+    return {
+        CONF_IMAP_PORT: DEFAULT_IMAP_PORT_SSL,
+        CONF_IMAP_SSL: True,
+    }
+
+
 try:
     from homeassistant.config_entries import ConfigFlowResult
 except ImportError:
@@ -104,17 +127,7 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_IMAP_HOST): str,
-                vol.Required(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): NumberSelector(
-                    NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required(CONF_IMAP_SSL, default=True): BooleanSelector(),
-                vol.Required(CONF_IMAP_USERNAME): str,
-                vol.Required(CONF_IMAP_PASSWORD): str,
-            }
-        )
+        schema = _user_data_schema()
 
         if user_input is not None:
             try:
@@ -159,9 +172,10 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._folder_names = []
                         return await self.async_step_folders()
 
-        suggested: dict[str, Any] | None = None
         if user_input is not None and errors:
-            suggested = dict(user_input)
+            suggested = {**_default_user_suggested(), **dict(user_input)}
+        else:
+            suggested = _default_user_suggested()
 
         return self.async_show_form(
             step_id="user",
@@ -195,11 +209,21 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors["base"] = "no_folders"
 
         if errors and not self._folder_names:
+            folder_error = errors.get("base", "cannot_connect_folders")
+            imap_snapshot = dict(self._imap)
+            self._imap = {}
+            self._folder_names = []
             return self.async_show_form(
-                step_id="folders",
-                data_schema=vol.Schema({}),
-                errors=errors,
-                description_placeholders={"status": ""},
+                step_id="user",
+                data_schema=_user_data_schema(),
+                errors={"base": folder_error},
+                suggested_values={
+                    **_default_user_suggested(),
+                    CONF_IMAP_HOST: imap_snapshot.get(CONF_IMAP_HOST, ""),
+                    CONF_IMAP_PORT: imap_snapshot.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT_SSL),
+                    CONF_IMAP_SSL: imap_snapshot.get(CONF_IMAP_SSL, True),
+                    CONF_IMAP_USERNAME: imap_snapshot.get(CONF_IMAP_USERNAME, ""),
+                },
             )
 
         options = [

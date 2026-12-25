@@ -190,7 +190,10 @@ def _imap_client(host: str, port: int, use_ssl: bool) -> imaplib.IMAP4:
                 ssl_context=_ssl_context(),
             )
         client = imaplib.IMAP4(host, port, timeout=_IMAP_TIMEOUT)
-        client.starttls(ssl_context=_ssl_context())
+        try:
+            client.starttls(ssl_context=_ssl_context())
+        except TypeError:
+            client.starttls()
         return client
     except (OSError, ssl.SSLError) as err:
         _LOGGER.warning("IMAP connect failed (%s:%s ssl=%s): %s", host, port, use_ssl, err)
