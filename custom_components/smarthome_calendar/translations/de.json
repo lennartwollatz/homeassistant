@@ -2,47 +2,32 @@
   "config": {
     "step": {
       "user": {
-        "title": "Kalender-Quelle",
-        "description": "Direkt in Home Assistant – wie Smarthome calendar-apple, ohne Smarthome-Backend."
-      },
-      "pick_calendars": {
-        "title": "Kalender wählen",
-        "description": "Mehrfachauswahl mit Tags — standardmäßig sind alle Kalender vorausgewählt. Mit „+ Hinzufügen“ weitere wählen.",
-        "data": {
-          "calendar_ids": "Kalender"
-        }
-      },
-      "assign_persons": {
-        "title": "Personen zuordnen ({index}/{count})",
-        "description": "Kalender: **{calendar}**. Personen optional wählen (leer lassen = keiner).",
-        "data": {
-          "persons": "Personen"
-        }
-      },
-      "ical": {
-        "title": "ICS-Kalender-URL",
-        "description": "Öffentliche oder private ICS-/Webcal-URL (z. B. iCloud/Google Abo-Link).",
-        "data": {
-          "ical_url": "ICS-URL",
-          "display_name": "Anzeigename",
-          "persons": "Personen (optional)"
-        }
+        "title": "Apple iCloud Kalender",
+        "description": "Anmeldung am iCloud-Konto; alle Terminkalender werden erkannt und einzeln eingerichtet."
       },
       "apple": {
-        "title": "Apple / iCloud (CalDAV)",
-        "description": "Apple-ID und **app-spezifisches Passwort** (appleid.apple.com → App-spezifische Passwörter). Kein normales Apple-Passwort.",
+        "title": "iCloud-Anmeldung",
+        "description": "Apple-ID und **app-spezifisches Passwort** (appleid.apple.com).",
         "data": {
           "username": "Apple-ID (E-Mail)",
           "password": "App-spezifisches Passwort",
           "server": "CalDAV-Server"
         }
+      },
+      "calendar_setup": {
+        "title": "Kalender einrichten ({index}/{count})",
+        "description": "**{calendar}** — Personen zuordnen und festlegen, ob der Kalender in Home Assistant sichtbar ist.",
+        "data": {
+          "persons": "Personen",
+          "show": "In Home Assistant Kalendar anzeigen",
+          "finish_rest_with_defaults": "Alle folgenden Kalender mit diesen Einstellungen übernehmen und abschließen"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Verbindung fehlgeschlagen oder ungültige Antwort.",
+      "cannot_connect": "Verbindung zu iCloud fehlgeschlagen.",
       "invalid_auth": "Anmeldung fehlgeschlagen – Apple-ID und app-spezifisches Passwort prüfen.",
-      "no_calendars": "Mindestens einen Kalender auswählen.",
-      "unknown": "Unbekannter Fehler – Details im Home-Assistant-Log (smarthome_calendar)."
+      "no_calendars": "Es wurden keine Terminkalender gefunden."
     },
     "abort": {
       "already_configured": "Dieses iCloud-Konto ist bereits eingerichtet."
@@ -50,24 +35,20 @@
   },
   "options": {
     "step": {
-      "init": {
-        "title": "Kalender bearbeiten",
-        "description": "Kalenderauswahl und Personenzuordnung ändern.",
+      "calendar_setup": {
+        "title": "Kalender einrichten ({index}/{count})",
+        "description": "**{calendar}** — Personen und Sichtbarkeit.",
         "data": {
-          "calendar_ids": "Kalender"
-        }
-      },
-      "assign_persons": {
-        "title": "Personen zuordnen ({index}/{count})",
-        "description": "Kalender: **{calendar}**.",
-        "data": {
-          "persons": "Personen"
+          "persons": "Personen",
+          "show": "In Home Assistant Kalendar anzeigen",
+          "finish_rest_with_defaults": "Alle folgenden Kalender mit diesen Einstellungen übernehmen und abschließen"
         }
       }
     },
     "abort": {
-      "not_apple": "Nur für Apple/iCloud-CalDAV-Konten verfügbar.",
-      "invalid_auth": "Anmeldung fehlgeschlagen – Integration neu einrichten."
+      "not_apple": "Nur für iCloud-CalDAV verfügbar.",
+      "invalid_auth": "Anmeldung fehlgeschlagen – Integration neu einrichten.",
+      "no_calendars": "Keine Kalender gefunden."
     }
   }
 }

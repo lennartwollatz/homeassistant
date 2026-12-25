@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SOURCE_APPLE_CALDAV, calendar_unique_id
+from .const import CONF_PERSONS, CONF_SHOW, DOMAIN, SOURCE_APPLE_CALDAV, calendar_unique_id
 from .coordinator import SmarthomeCalendarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,7 +50,8 @@ class SmarthomeCalendarEntity(
         super().__init__(coordinator)
         self._entry = entry
         self._calendar_id: str = calendar["id"]
-        self._persons: list[str] = list(calendar.get("persons") or [])
+        self._persons: list[str] = list(calendar.get(CONF_PERSONS) or [])
+        self._show: bool = calendar.get(CONF_SHOW, True) is not False
         self._attr_unique_id = calendar_unique_id(entry.entry_id, self._calendar_id)
         self._attr_name = calendar.get("name") or self._calendar_id
 
@@ -72,7 +73,7 @@ class SmarthomeCalendarEntity(
 
     @property
     def extra_state_attributes(self) -> dict[str, list[str]]:
-        return {"persons": self._persons}
+        return {CONF_PERSONS: self._persons, CONF_SHOW: self._show}
 
     @callback
     def _handle_coordinator_update(self) -> None:

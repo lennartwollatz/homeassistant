@@ -16,7 +16,7 @@ from .const import (
     SOURCE_APPLE_CALDAV,
     SOURCE_ICAL,
     SOURCE_SMARTHOME,
-    get_configured_calendars,
+    get_visible_calendars,
 )
 from .ical_fetch import (
     IcalCalendarClient,
@@ -57,7 +57,7 @@ class SmarthomeCalendarCoordinator(
         self._api = api
         self._ical = ical
         self._caldav = caldav
-        self._calendars = get_configured_calendars(entry)
+        self._calendars = get_visible_calendars(entry)
 
     @property
     def calendars(self) -> list[dict[str, Any]]:

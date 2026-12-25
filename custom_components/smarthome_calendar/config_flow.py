@@ -1,4 +1,4 @@
-"""Config flow for Smarthome Calendar (direct CalDAV / ICS)."""
+"""Config flow: iCloud-Anmeldung → alle Kalender → je Personen + Sichtbarkeit."""
 
 from __future__ import annotations
 
@@ -10,22 +10,15 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import (
-    EntitySelector,
-    EntitySelectorConfig,
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
-    SelectSelectorMode,
-)
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .caldav_client import AppleCaldavClient
 from .const import (
     CONF_CALENDARS,
-    CONF_CALENDAR_IDS,
     CONF_ICAL_URL,
     CONF_PERSONS,
     CONF_SERVER,
+    CONF_SHOW,
     CONF_SOURCE,
     DEFAULT_APPLE_CALDAV_SERVER,
     DEFAULT_NAME,
@@ -43,144 +36,115 @@ PERSON_SELECTOR = EntitySelector(
 
 try:
     from homeassistant.config_entries import ConfigFlowResult
-except ImportError:  # Home Assistant < 2024.11
+except ImportError:
     from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
 
-def _calendar_select_options(
-    calendars: list[dict[str, Any]],
-) -> list[SelectOptionDict]:
-    options = sorted(
-        calendars,
-        key=lambda c: str(c.get("name") or c.get("id", "")).lower(),
-    )
-    return [
-        SelectOptionDict(
-            value=str(cal["id"]),
-            label=str(cal.get("name") or cal["id"]),
-        )
-        for cal in options
-        if cal.get("id")
-    ]
-
-
-def _all_calendar_ids(calendars: list[dict[str, Any]]) -> list[str]:
-    return [str(cal["id"]) for cal in calendars if cal.get("id")]
-
-
-def _chosen_as_list(chosen: Any) -> list[str]:
-    if chosen is None:
-        return []
-    if isinstance(chosen, list):
-        return [str(item).strip() for item in chosen if str(item).strip()]
-    return [str(chosen).strip()] if str(chosen).strip() else []
-
-
-def _match_selected_calendars(
-    all_calendars: list[dict[str, Any]], chosen: list[str]
-) -> list[dict[str, Any]]:
-    """Match by CalDAV-URL; falls die UI Anzeigenamen liefert, auch darüber."""
-    by_id = {str(cal["id"]): cal for cal in all_calendars if cal.get("id")}
-    by_name = {
-        str(cal.get("name", "")): cal for cal in all_calendars if cal.get("name")
+def _calendar_config(
+    cal: dict[str, Any],
+    *,
+    persons: list[str] | None = None,
+    show: bool = True,
+) -> dict[str, Any]:
+    return {
+        "id": str(cal["id"]),
+        "name": str(cal.get("name") or cal["id"]),
+        CONF_PERSONS: list(persons or []),
+        CONF_SHOW: show,
     }
-    selected: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in _chosen_as_list(chosen):
-        cal = by_id.get(item) or by_name.get(item)
-        if cal is None:
-            continue
-        cal_id = str(cal["id"])
-        if cal_id in seen:
-            continue
-        selected.append(cal)
-        seen.add(cal_id)
-    return selected
 
 
-def _calendars_without_persons(
-    selected: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "id": str(cal["id"]),
-            "name": str(cal.get("name") or cal["id"]),
-            CONF_PERSONS: [],
-        }
-        for cal in selected
-    ]
+class _CalendarSetupWizard:
+    """Schrittweise: je erkanntem Kalender Personen + Sichtbarkeit."""
 
+    _discovered: list[dict[str, Any]]
+    _configured: list[dict[str, Any]]
+    _step_index: int
+    _defaults_by_id: dict[str, dict[str, Any]]
 
-class _PersonWizardMixin:
-    _selected_calendars: list[dict[str, Any]]
-    _configured_calendars: list[dict[str, Any]]
-    _person_step_index: int
-    _person_defaults: dict[str, list[str]]
+    def _wizard_reset(
+        self,
+        discovered: list[dict[str, Any]],
+        defaults: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self._discovered = discovered
+        self._configured = []
+        self._step_index = 0
+        self._defaults_by_id = defaults or {}
 
-    def _person_wizard_reset(self, defaults: dict[str, list[str]] | None = None) -> None:
-        self._configured_calendars = []
-        self._person_step_index = 0
-        self._person_defaults = defaults or {}
+    def _defaults_for(self, cal_id: str) -> dict[str, Any]:
+        return self._defaults_by_id.get(
+            cal_id,
+            {CONF_PERSONS: [], CONF_SHOW: True},
+        )
 
-    async def _async_person_wizard_step(
+    async def _async_calendar_setup_step(
         self,
         user_input: dict[str, Any] | None,
         *,
         on_finished: Any,
     ) -> ConfigFlowResult:
-        total = len(self._selected_calendars)
+        total = len(self._discovered)
         if total == 0:
             return await on_finished([])
 
         if user_input is not None:
-            cal = self._selected_calendars[self._person_step_index]
-            self._configured_calendars.append(
-                {
-                    "id": str(cal["id"]),
-                    "name": str(cal.get("name") or cal["id"]),
-                    CONF_PERSONS: list(user_input.get(CONF_PERSONS) or []),
-                }
+            cal = self._discovered[self._step_index]
+            persons = list(user_input.get(CONF_PERSONS) or [])
+            show = bool(user_input.get(CONF_SHOW, True))
+            self._configured.append(
+                _calendar_config(cal, persons=persons, show=show)
             )
-            self._person_step_index += 1
+            self._step_index += 1
 
-        if self._person_step_index >= total:
-            return await on_finished(self._configured_calendars)
+            if user_input.get("finish_rest_with_defaults"):
+                while self._step_index < total:
+                    rest = self._discovered[self._step_index]
+                    self._configured.append(
+                        _calendar_config(rest, persons=persons, show=show)
+                    )
+                    self._step_index += 1
 
-        cal = self._selected_calendars[self._person_step_index]
+        if self._step_index >= total:
+            return await on_finished(self._configured)
+
+        cal = self._discovered[self._step_index]
         cal_id = str(cal["id"])
-        schema = vol.Schema({vol.Optional(CONF_PERSONS): PERSON_SELECTOR})
-        form_kwargs: dict[str, Any] = {
-            "step_id": "assign_persons",
-            "data_schema": schema,
-            "description_placeholders": {
+        defaults = self._defaults_for(cal_id)
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_PERSONS, default=list(defaults.get(CONF_PERSONS) or [])): (
+                    PERSON_SELECTOR
+                ),
+                vol.Required(CONF_SHOW, default=defaults.get(CONF_SHOW, True)): bool,
+                vol.Optional("finish_rest_with_defaults", default=False): bool,
+            }
+        )
+        return self.async_show_form(
+            step_id="calendar_setup",
+            data_schema=schema,
+            description_placeholders={
                 "calendar": str(cal.get("name") or cal_id),
-                "index": str(self._person_step_index + 1),
+                "index": str(self._step_index + 1),
                 "count": str(total),
             },
-        }
-        defaults = list(self._person_defaults.get(cal_id, []))
-        if defaults:
-            form_kwargs["suggested_values"] = {CONF_PERSONS: defaults}
-        return self.async_show_form(**form_kwargs)
+        )
 
 
 @config_entries.HANDLERS.register(DOMAIN)
 class SmarthomeCalendarConfigFlow(
-    config_entries.ConfigFlow, _PersonWizardMixin, domain=DOMAIN
+    config_entries.ConfigFlow, _CalendarSetupWizard, domain=DOMAIN
 ):
-    """Handle a config flow for Smarthome Calendar."""
-
-    VERSION = 2
+    VERSION = 3
 
     def __init__(self) -> None:
-        self._calendars: list[dict[str, Any]] = []
-        self._selected_calendars: list[dict[str, Any]] = []
-        self._configured_calendars: list[dict[str, Any]] = []
-        self._person_step_index = 0
-        self._person_defaults: dict[str, list[str]] = {}
-        self._apple_username: str = ""
-        self._apple_password: str = ""
-        self._apple_server: str = DEFAULT_APPLE_CALDAV_SERVER
+        self._discovered: list[dict[str, Any]] = []
+        self._configured: list[dict[str, Any]] = []
+        self._step_index = 0
+        self._defaults_by_id: dict[str, dict[str, Any]] = {}
+        self._apple_username = ""
+        self._apple_password = ""
+        self._apple_server = DEFAULT_APPLE_CALDAV_SERVER
 
     @staticmethod
     @config_entries.callback
@@ -192,80 +156,7 @@ class SmarthomeCalendarConfigFlow(
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self.async_show_menu(
-            step_id="user",
-            menu_options={
-                "apple": "Apple / iCloud (CalDAV)",
-                "ical": "ICS-URL (optional)",
-            },
-        )
-
-    async def async_step_pick_calendars(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        calendar_selector = SelectSelector(
-            SelectSelectorConfig(
-                options=_calendar_select_options(self._calendars),
-                mode=SelectSelectorMode.DROPDOWN,
-                multiple=True,
-            )
-        )
-        schema = vol.Schema({vol.Required(CONF_CALENDAR_IDS): calendar_selector})
-
-        if user_input is not None:
-            try:
-                chosen = _chosen_as_list(user_input.get(CONF_CALENDAR_IDS))
-                self._selected_calendars = _match_selected_calendars(
-                    self._calendars, chosen
-                )
-                if not self._selected_calendars:
-                    errors["base"] = "no_calendars"
-                self._person_wizard_reset()
-                return await self.async_step_assign_persons()
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Kalenderauswahl fehlgeschlagen")
-                errors["base"] = "unknown"
-
-        return self.async_show_form(
-            step_id="pick_calendars",
-            data_schema=schema,
-            errors=errors,
-            suggested_values={
-                CONF_CALENDAR_IDS: _all_calendar_ids(self._calendars),
-            },
-        )
-
-    async def async_step_assign_persons(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        try:
-            return await self._async_person_wizard_step(
-                user_input, on_finished=self._async_finish_apple_config
-            )
-        except Exception:  # noqa: BLE001
-            _LOGGER.exception("Personen-Zuordnung fehlgeschlagen")
-            return await self._async_finish_apple_config(
-                _calendars_without_persons(self._selected_calendars)
-            )
-
-    async def _async_finish_apple_config(
-        self, calendars: list[dict[str, Any]]
-    ) -> ConfigFlowResult:
-        unique = self._apple_username.lower()
-        await self.async_set_unique_id(unique)
-        self._abort_if_unique_id_configured()
-
-        return self.async_create_entry(
-            title=f"iCloud ({self._apple_username})",
-            data={
-                CONF_SOURCE: SOURCE_APPLE_CALDAV,
-                CONF_USERNAME: self._apple_username,
-                CONF_PASSWORD: self._apple_password,
-                CONF_SERVER: self._apple_server,
-                CONF_CALENDARS: calendars,
-            },
-        )
+        return await self.async_step_apple()
 
     async def async_step_apple(
         self, user_input: dict[str, Any] | None = None
@@ -289,17 +180,22 @@ class SmarthomeCalendarConfigFlow(
                 client = AppleCaldavClient(
                     self.hass, username, password, server=server
                 )
-                if not await client.async_validate_credentials():
-                    errors["base"] = "invalid_auth"
-                else:
-                    self._apple_username = username
-                    self._apple_password = password
-                    self._apple_server = server
-                    self._calendars = await client.async_list_calendars()
-                    if not self._calendars:
-                        errors["base"] = "no_calendars"
+                try:
+                    if not await client.async_validate_credentials():
+                        errors["base"] = "invalid_auth"
                     else:
-                        return await self.async_step_pick_calendars()
+                        discovered = await client.async_list_calendars()
+                        if not discovered:
+                            errors["base"] = "no_calendars"
+                        else:
+                            self._apple_username = username
+                            self._apple_password = password
+                            self._apple_server = server
+                            self._wizard_reset(discovered)
+                            return await self.async_step_calendar_setup()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.exception("iCloud-Anmeldung fehlgeschlagen")
+                    errors["base"] = "cannot_connect"
 
         return self.async_show_form(
             step_id="apple",
@@ -307,64 +203,47 @@ class SmarthomeCalendarConfigFlow(
             errors=errors,
         )
 
+    async def async_step_calendar_setup(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self._async_calendar_setup_step(
+            user_input, on_finished=self._async_finish_apple
+        )
+
+    async def _async_finish_apple(
+        self, calendars: list[dict[str, Any]]
+    ) -> ConfigFlowResult:
+        unique = self._apple_username.lower()
+        await self.async_set_unique_id(unique)
+        self._abort_if_unique_id_configured()
+
+        return self.async_create_entry(
+            title=f"iCloud ({self._apple_username})",
+            data={
+                CONF_SOURCE: SOURCE_APPLE_CALDAV,
+                CONF_USERNAME: self._apple_username,
+                CONF_PASSWORD: self._apple_password,
+                CONF_SERVER: self._apple_server,
+                CONF_CALENDARS: calendars,
+            },
+        )
+
     async def async_step_ical(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_ICAL_URL): str,
-                vol.Optional("display_name", default=DEFAULT_NAME): str,
-                vol.Optional(CONF_PERSONS): PERSON_SELECTOR,
-            }
-        )
-
-        if user_input is not None:
-            url = normalize_ical_url(user_input[CONF_ICAL_URL])
-            session = async_get_clientsession(self.hass)
-            client = IcalCalendarClient(session, url)
-            if not await client.async_validate():
-                errors["base"] = "cannot_connect"
-            else:
-                unique = url.lower()
-                await self.async_set_unique_id(unique)
-                self._abort_if_unique_id_configured()
-                name = user_input.get("display_name") or DEFAULT_NAME
-                persons = user_input.get(CONF_PERSONS) or []
-                return self.async_create_entry(
-                    title=name,
-                    data={
-                        CONF_SOURCE: SOURCE_ICAL,
-                        CONF_ICAL_URL: url,
-                        CONF_CALENDARS: [
-                            {
-                                "id": url,
-                                "name": name,
-                                CONF_PERSONS: list(persons),
-                            }
-                        ],
-                    },
-                )
-
-        return self.async_show_form(
-            step_id="ical",
-            data_schema=schema,
-            errors=errors,
-        )
+        """Legacy-Pfad (Menü nur noch Apple); Schritt bleibt für Abwärtskompatibilität."""
+        return self.async_abort(reason="not_apple")
 
 
 class SmarthomeCalendarOptionsFlowHandler(
-    config_entries.OptionsFlow, _PersonWizardMixin
+    config_entries.OptionsFlow, _CalendarSetupWizard
 ):
-    """Options to change calendars and person assignments."""
-
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         self._config_entry = config_entry
-        self._calendars: list[dict[str, Any]] = []
-        self._selected_calendars: list[dict[str, Any]] = []
-        self._configured_calendars: list[dict[str, Any]] = []
-        self._person_step_index = 0
-        self._person_defaults: dict[str, list[str]] = {}
+        self._discovered = []
+        self._configured = []
+        self._step_index = 0
+        self._defaults_by_id = {}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -373,76 +252,40 @@ class SmarthomeCalendarOptionsFlowHandler(
         if entry.data.get(CONF_SOURCE) != SOURCE_APPLE_CALDAV:
             return self.async_abort(reason="not_apple")
 
-        username = entry.data[CONF_USERNAME]
-        password = entry.data[CONF_PASSWORD]
         client = AppleCaldavClient(
             self.hass,
-            username,
-            password,
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
             server=entry.data.get(CONF_SERVER),
         )
-        if not await client.async_validate_credentials():
+        try:
+            if not await client.async_validate_credentials():
+                return self.async_abort(reason="invalid_auth")
+            discovered = await client.async_list_calendars()
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("iCloud-Optionen: Kalenderliste fehlgeschlagen")
             return self.async_abort(reason="invalid_auth")
 
-        self._calendars = await client.async_list_calendars()
-        calendar_selector = SelectSelector(
-            SelectSelectorConfig(
-                options=_calendar_select_options(self._calendars),
-                mode=SelectSelectorMode.DROPDOWN,
-                multiple=True,
-            )
-        )
-        errors: dict[str, str] = {}
+        if not discovered:
+            return self.async_abort(reason="no_calendars")
 
-        if user_input is not None:
-            try:
-                chosen = _chosen_as_list(user_input.get(CONF_CALENDAR_IDS))
-                self._selected_calendars = _match_selected_calendars(
-                    self._calendars, chosen
-                )
-                if not self._selected_calendars:
-                    errors["base"] = "no_calendars"
-                else:
-                    existing_persons = {
-                        str(item["id"]): list(item.get(CONF_PERSONS) or [])
-                        for item in entry.data.get(CONF_CALENDARS, [])
-                        if isinstance(item, dict) and item.get("id")
-                    }
-                    self._person_wizard_reset(existing_persons)
-                    return await self.async_step_assign_persons()
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Kalender-Optionen fehlgeschlagen")
-                errors["base"] = "unknown"
+        defaults: dict[str, dict[str, Any]] = {}
+        for item in entry.data.get(CONF_CALENDARS, []):
+            if isinstance(item, dict) and item.get("id"):
+                defaults[str(item["id"])] = {
+                    CONF_PERSONS: list(item.get(CONF_PERSONS) or []),
+                    CONF_SHOW: item.get(CONF_SHOW, True) is not False,
+                }
 
-        known_ids = set(_all_calendar_ids(self._calendars))
-        current_ids = [
-            str(item["id"])
-            for item in entry.data.get(CONF_CALENDARS, [])
-            if isinstance(item, dict) and str(item.get("id", "")) in known_ids
-        ]
-        if not current_ids:
-            current_ids = _all_calendar_ids(self._calendars)
+        self._wizard_reset(discovered, defaults)
+        return await self.async_step_calendar_setup()
 
-        schema = vol.Schema({vol.Required(CONF_CALENDAR_IDS): calendar_selector})
-        return self.async_show_form(
-            step_id="init",
-            data_schema=schema,
-            errors=errors,
-            suggested_values={CONF_CALENDAR_IDS: current_ids},
-        )
-
-    async def async_step_assign_persons(
+    async def async_step_calendar_setup(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        try:
-            return await self._async_person_wizard_step(
-                user_input, on_finished=self._async_finish_options
-            )
-        except Exception:  # noqa: BLE001
-            _LOGGER.exception("Personen-Optionen fehlgeschlagen")
-            return await self._async_finish_options(
-                _calendars_without_persons(self._selected_calendars)
-            )
+        return await self._async_calendar_setup_step(
+            user_input, on_finished=self._async_finish_options
+        )
 
     async def _async_finish_options(
         self, calendars: list[dict[str, Any]]

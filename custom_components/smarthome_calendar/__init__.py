@@ -38,20 +38,21 @@ PLATFORMS = [Platform.CALENDAR]
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Migrate v1 single-calendar entries to v2 multi-calendar format."""
-    if entry.version != 1:
+    """Migrate older entries to CONF_CALENDARS + show flag."""
+    if entry.version >= 3:
         return True
 
     new_data = dict(entry.data)
-    if CONF_CALENDARS not in new_data:
+
+    if entry.version == 1 and CONF_CALENDARS not in new_data:
         calendars: list[dict[str, Any]] = []
-        source = new_data.get(CONF_SOURCE)
-        if source == SOURCE_ICAL and new_data.get(CONF_ICAL_URL):
+        if new_data.get(CONF_SOURCE) == SOURCE_ICAL and new_data.get(CONF_ICAL_URL):
             calendars.append(
                 {
                     "id": new_data[CONF_ICAL_URL],
                     "name": new_data.get(CONF_NAME, DEFAULT_NAME),
                     CONF_PERSONS: [],
+                    "show": True,
                 }
             )
         elif new_data.get(CONF_CALENDAR_ID):
@@ -60,20 +61,36 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "id": new_data[CONF_CALENDAR_ID],
                     "name": new_data.get(CONF_NAME, DEFAULT_NAME),
                     CONF_PERSONS: [],
+                    "show": True,
                 }
             )
         new_data[CONF_CALENDARS] = calendars
 
-    for key in (CONF_CALENDAR_ID, CONF_NAME):
-        new_data.pop(key, None)
+    new_data.pop(CONF_CALENDAR_ID, None)
+    new_data.pop(CONF_NAME, None)
 
+    calendars_raw = new_data.get(CONF_CALENDARS)
+    if isinstance(calendars_raw, list):
+        migrated: list[dict[str, Any]] = []
+        for item in calendars_raw:
+            if not isinstance(item, dict):
+                continue
+            migrated.append(
+                {
+                    "id": item.get("id"),
+                    "name": item.get("name"),
+                    CONF_PERSONS: list(item.get(CONF_PERSONS) or []),
+                    "show": item.get("show", True) is not False,
+                }
+            )
+        new_data[CONF_CALENDARS] = migrated
+
+    title = entry.title
     if new_data.get(CONF_SOURCE) == SOURCE_APPLE_CALDAV and new_data.get(CONF_USERNAME):
         title = f"iCloud ({new_data[CONF_USERNAME]})"
-    else:
-        title = entry.title
 
     hass.config_entries.async_update_entry(
-        entry, data=new_data, title=title, version=2
+        entry, data=new_data, title=title, version=3
     )
     return True
 
