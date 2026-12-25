@@ -6,5 +6,5 @@
   "documentation": "https://github.com/local/flight_inbox",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "version": "1.2.0"
+  "version": "1.2.2"
 }

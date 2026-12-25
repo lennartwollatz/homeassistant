@@ -97,14 +97,19 @@ def _extract_body(msg: email.message.Message) -> str:
 
 def _html_to_text(html: str) -> str:
     try:
-        from bs4 import BeautifulSoup
+        from bs4 import BeautifulSoup  # noqa: PLC0415 — optional, wenn HA bs4 mitliefert
 
         soup = BeautifulSoup(html, "html.parser")
         for tag in soup(["script", "style"]):
             tag.decompose()
         return soup.get_text("\n", strip=True)
     except ImportError:
-        return html
+        text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", html)
+        text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+        text = re.sub(r"(?i)</p\s*>", "\n", text)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        return re.sub(r" +", " ", text).strip()
 
 
 def _fetch_messages_sync(
@@ -183,13 +188,19 @@ def _ssl_context() -> ssl.SSLContext:
 def _imap_client(host: str, port: int, use_ssl: bool) -> imaplib.IMAP4:
     try:
         if use_ssl:
-            return imaplib.IMAP4_SSL(
-                host,
-                port,
-                timeout=_IMAP_TIMEOUT,
-                ssl_context=_ssl_context(),
-            )
-        client = imaplib.IMAP4(host, port, timeout=_IMAP_TIMEOUT)
+            try:
+                return imaplib.IMAP4_SSL(
+                    host,
+                    port,
+                    timeout=_IMAP_TIMEOUT,
+                    ssl_context=_ssl_context(),
+                )
+            except TypeError:
+                return imaplib.IMAP4_SSL(host, port)
+        try:
+            client = imaplib.IMAP4(host, port, timeout=_IMAP_TIMEOUT)
+        except TypeError:
+            client = imaplib.IMAP4(host, port)
         try:
             client.starttls(ssl_context=_ssl_context())
         except TypeError:

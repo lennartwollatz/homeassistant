@@ -28,6 +28,8 @@ Liest Flugbestätigungen aus einem **IMAP-Postfach**, erkennt Flugnummern und Pa
 
 **Installation:** Ordner nach `<HA config>/custom_components/flight_inbox` kopieren **oder** per Git-Symlink auf dem Server (siehe [docs/GIT-UND-DEPLOYMENT.md](docs/GIT-UND-DEPLOYMENT.md) – inkl. `flight_inbox` in `scripts/ha-deploy-symlinks.sh`). Danach HA neu starten, Integration **Flight Inbox** hinzufügen.
 
+**Kein `pip install` auf dem Host nötig** (und unter Debian/PEP 668 oft nicht erlaubt). Die Integration nutzt nur Python-Standardbibliothek plus das mit Home Assistant mitgelieferte `aiohttp`.
+
 **Lovelace-Ressource** (Einstellungen → Dashboards → Ressourcen):
 
 ```yaml

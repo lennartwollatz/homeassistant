@@ -51,6 +51,18 @@ try:
 except ImportError:
     from homeassistant.data_entry_flow import FlowResult as ConfigFlowResult
 
+STEP_USER_DATA_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_IMAP_HOST): str,
+        vol.Optional(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): vol.Coerce(int),
+        vol.Optional(CONF_IMAP_SSL, default=True): bool,
+        vol.Required(CONF_IMAP_USERNAME): str,
+        vol.Required(CONF_IMAP_PASSWORD): str,
+    }
+)
+
+STEP_API_DATA_SCHEMA = vol.Schema({vol.Required(CONF_RAPIDAPI_KEY): str})
+
 
 def _coerce_port(value: object) -> int:
     if isinstance(value, bool):
@@ -74,27 +86,6 @@ def _imap_kwargs(imap: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _user_data_schema() -> vol.Schema:
-    return vol.Schema(
-        {
-            vol.Required(CONF_IMAP_HOST): str,
-            vol.Optional(CONF_IMAP_PORT, default=DEFAULT_IMAP_PORT_SSL): vol.All(
-                vol.Coerce(int), vol.Range(min=1, max=65535)
-            ),
-            vol.Optional(CONF_IMAP_SSL, default=True): cv.boolean,
-            vol.Required(CONF_IMAP_USERNAME): str,
-            vol.Required(CONF_IMAP_PASSWORD): str,
-        }
-    )
-
-
-def _default_user_suggested() -> dict[str, Any]:
-    return {
-        CONF_IMAP_PORT: DEFAULT_IMAP_PORT_SSL,
-        CONF_IMAP_SSL: True,
-    }
-
-
 @config_entries.HANDLERS.register(DOMAIN)
 class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle config flow."""
@@ -109,17 +100,18 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        _LOGGER.debug("flight_inbox config flow: user step")
         errors: dict[str, str] = {}
-        schema = _user_data_schema()
+        schema = STEP_USER_DATA_SCHEMA
 
         if user_input is not None:
             from .imap_reader import ImapConnectionError, async_test_imap_login
 
             try:
                 host = str(user_input[CONF_IMAP_HOST]).strip()
-                port = _coerce_port(user_input[CONF_IMAP_PORT])
-                use_ssl = bool(user_input[CONF_IMAP_SSL])
+                port = _coerce_port(user_input.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT_SSL))
+                use_ssl = user_input.get(CONF_IMAP_SSL, True)
+                if not isinstance(use_ssl, bool):
+                    use_ssl = str(use_ssl).lower() in {"1", "true", "yes", "on"}
                 username = str(user_input[CONF_IMAP_USERNAME]).strip()
                 password = str(user_input[CONF_IMAP_PASSWORD])
             except (TypeError, ValueError):
@@ -158,16 +150,13 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._folder_names = []
                         return await self.async_step_folders()
 
-        if user_input is not None and errors:
-            suggested = {**_default_user_suggested(), **dict(user_input)}
-        else:
-            suggested = _default_user_suggested()
+            if errors:
+                schema = self.add_suggested_values_to_schema(schema, user_input)
 
         return self.async_show_form(
             step_id="user",
             data_schema=schema,
             errors=errors,
-            suggested_values=suggested,
         )
 
     async def async_step_folders(
@@ -202,12 +191,9 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             imap_snapshot = dict(self._imap)
             self._imap = {}
             self._folder_names = []
-            return self.async_show_form(
-                step_id="user",
-                data_schema=_user_data_schema(),
-                errors={"base": errors.get("base", "cannot_connect_folders")},
-                suggested_values={
-                    **_default_user_suggested(),
+            schema = self.add_suggested_values_to_schema(
+                STEP_USER_DATA_SCHEMA,
+                {
                     CONF_IMAP_HOST: imap_snapshot.get(CONF_IMAP_HOST, ""),
                     CONF_IMAP_PORT: imap_snapshot.get(
                         CONF_IMAP_PORT, DEFAULT_IMAP_PORT_SSL
@@ -215,6 +201,11 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_IMAP_SSL: imap_snapshot.get(CONF_IMAP_SSL, True),
                     CONF_IMAP_USERNAME: imap_snapshot.get(CONF_IMAP_USERNAME, ""),
                 },
+            )
+            return self.async_show_form(
+                step_id="user",
+                data_schema=schema,
+                errors={"base": errors.get("base", "cannot_connect_folders")},
             )
 
         default_folders = (
@@ -232,27 +223,31 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             selected = user_input.get(CONF_MAIL_FOLDERS) or []
             if not selected:
                 errors["base"] = "no_folders_selected"
+                schema = self.add_suggested_values_to_schema(schema, user_input)
             else:
                 self._imap[CONF_MAIL_FOLDERS] = list(selected)
                 return await self.async_step_api()
+        elif not errors:
+            schema = self.add_suggested_values_to_schema(
+                schema, {CONF_MAIL_FOLDERS: default_folders}
+            )
 
         return self.async_show_form(
             step_id="folders",
             data_schema=schema,
             errors=errors,
-            suggested_values={CONF_MAIL_FOLDERS: default_folders},
         )
 
     async def async_step_api(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        schema = vol.Schema({vol.Required(CONF_RAPIDAPI_KEY): str})
+        schema = STEP_API_DATA_SCHEMA
 
         if user_input is not None:
-            from .flight_status import AeroDataBoxClient
-
             from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            from .flight_status import AeroDataBoxClient
 
             api_key = (user_input.get(CONF_RAPIDAPI_KEY) or "").strip()
             if not api_key:
@@ -272,6 +267,9 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._api_key = api_key
                         return await self.async_step_options()
 
+            if errors:
+                schema = self.add_suggested_values_to_schema(schema, user_input)
+
         return self.async_show_form(step_id="api", data_schema=schema, errors=errors)
 
     async def async_step_options(
@@ -283,16 +281,16 @@ class FlightInboxConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_NAME, default=DEFAULT_NAME): str,
                 vol.Optional(
                     CONF_MAIL_SCAN_DAYS, default=DEFAULT_MAIL_SCAN_DAYS
-                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=90)),
+                ): vol.Coerce(int),
                 vol.Optional(
                     CONF_MAIL_SCAN_INTERVAL,
                     default=DEFAULT_MAIL_SCAN_INTERVAL_MIN,
-                ): vol.All(vol.Coerce(int), vol.Range(min=5, max=120)),
+                ): vol.Coerce(int),
                 vol.Optional(CONF_EXTRA_SENDER_DOMAINS, default=""): str,
                 vol.Optional(CONF_PARSER_LANGUAGE, default="de"): vol.In(["de", "en"]),
                 vol.Optional(
                     CONF_LANDED_VISIBLE_HOURS, default=DEFAULT_LANDED_VISIBLE_HOURS
-                ): vol.All(vol.Coerce(int), vol.Range(min=0, max=168)),
+                ): vol.Coerce(int),
             }
         )
 

@@ -6,8 +6,6 @@ import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from dateutil import parser as date_parser
-
 from .imap_reader import MailMessage
 from .models import ParsedBooking
 
@@ -64,6 +62,46 @@ ROUTE_IATA_RE = re.compile(
 
 DATE_DMY_RE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 DATE_YMD_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+DATE_DMY_DASH_RE = re.compile(r"\b(\d{1,2})-(\d{1,2})-(\d{4})\b")
+DATE_EN_RE = re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})\b")
+
+_MONTHS: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "mär": 3,
+    "maer": 3,
+    "märz": 3,
+    "mrz": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "mai": 5,
+    "jun": 6,
+    "june": 6,
+    "juni": 6,
+    "jul": 7,
+    "july": 7,
+    "juli": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "okt": 10,
+    "october": 10,
+    "oktober": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "dez": 12,
+    "december": 12,
+    "dezember": 12,
+}
 
 PASSENGER_PATTERNS = (
   re.compile(
@@ -174,29 +212,36 @@ def _extract_route(text: str) -> tuple[str, str] | None:
     return match.group(1).upper(), match.group(2).upper()
 
 
+def _parse_named_month(day_s: str, month_s: str, year_s: str) -> date | None:
+    try:
+        day = int(day_s)
+        year = int(year_s)
+        month = _MONTHS.get(month_s.lower().strip("."))
+        if not month:
+            return None
+        d = date(year, month, day)
+        return d if d.year >= 2000 else None
+    except ValueError:
+        return None
+
+
 def _extract_departure_date(text: str, email_date: datetime | None) -> date:
-    for pattern in (DATE_DMY_RE, DATE_YMD_RE):
+    for pattern in (DATE_DMY_RE, DATE_YMD_RE, DATE_DMY_DASH_RE):
         for match in pattern.finditer(text):
             try:
-                if pattern is DATE_DMY_RE:
-                    d = date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
-                else:
+                if pattern is DATE_YMD_RE:
                     d = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+                else:
+                    d = date(int(match.group(3)), int(match.group(2)), int(match.group(1)))
                 if d.year >= 2000:
                     return d
             except ValueError:
                 continue
 
-    en_dates = re.findall(
-        r"\b(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b",
-        text,
-    )
-    for token in en_dates:
-        try:
-            parsed = date_parser.parse(token, dayfirst=True)
-            return parsed.date()
-        except (ValueError, OverflowError):
-            continue
+    for match in DATE_EN_RE.finditer(text):
+        parsed = _parse_named_month(match.group(1), match.group(2), match.group(3))
+        if parsed:
+            return parsed
 
     if email_date:
         return email_date.date()
